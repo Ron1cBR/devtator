@@ -33,7 +33,8 @@ Abre a lista das subpastas da pasta base.
 | `→` ou `/` | Entra na pasta selecionada e limpa o filtro (`confl/api` + `Enter` abre `confluenti/api`) |
 | `←` ou Backspace com filtro vazio | Volta para a pasta de cima. Pode subir além da pasta base, até `/` |
 | `Enter` | Abre o harness na pasta selecionada. Numa pasta sem subpastas, abre a pasta atual |
-| `Esc` | Sai |
+| `Esc` | Limpa o filtro. Com o filtro vazio, sai |
+| `F2` ou `Ctrl+G` | Abre o menu de opções (ver `docs/ui.md`) |
 
 - Pastas abertas recentemente aparecem no topo.
 - Pastas ocultas (começam com `.`) não aparecem.

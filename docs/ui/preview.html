@@ -1,0 +1,291 @@
+<title>devtator UI v2</title>
+<meta name="claude:search" content="Prévia das telas de um launcher de terminal no estilo btop: busca de pastas com lista e prévia, menu de opções com abas e assistente de primeiro uso. Caixas com borda arredondada, títulos entre colchetes de canto e atalhos como botões na borda. Um seletor troca entre o tema escuro e o claro.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;700&display=swap">
+<style>
+/* Layout: página escura neutra; cada tela é um terminal pintado com as cores de um tema do devtator. */
+/* Cores dos terminais = themes/devtator.toml e themes/devtator-claro.toml. Mudou lá, muda aqui. */
+:root {
+  color-scheme: dark;
+  --page: #0a0c0f;
+  --page-fg: #c4ccd4;
+  --page-muted: #7a858f;
+  --hairline: #1c232a;
+  --chip: #151b21;
+  --mono: "JetBrains Mono", ui-monospace, "DejaVu Sans Mono", monospace;
+  --sans: "IBM Plex Sans", system-ui, sans-serif;
+}
+.term {
+  --bg: #11151a; --fg: #c9d1d9; --title: #e6edf3; --accent: #5fd7ff; --muted: #7d8590;
+  --inactive: #30363d; --sel-bg: #1f2a33; --sel-fg: #ffffff;
+  --b-search: #5fd7ff; --b-list: #87afff; --b-preview: #af87ff; --b-config: #5fd7ff;
+  --ok: #87d787; --warn: #ffd75f; --error: #ff5f5f;
+}
+.wrap[data-t="claro"] .term {
+  --bg: #f6f8fa; --fg: #1f2328; --title: #0d1117; --accent: #0969da; --muted: #59636e;
+  --inactive: #d0d7de; --sel-bg: #dbe9f9; --sel-fg: #0d1117;
+  --b-search: #0969da; --b-list: #0550ae; --b-preview: #8250df; --b-config: #0969da;
+  --ok: #1a7f37; --warn: #9a6700; --error: #cf222e;
+}
+html { background: var(--page); }
+body {
+  background: var(--page); color: var(--page-fg); font: 15px/1.55 var(--sans);
+  padding-block: 32px 64px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.wrap { max-width: 74rem; margin: 0 auto; display: grid; gap: 44px; }
+header { display: flex; flex-wrap: wrap; gap: 16px 32px; align-items: end; justify-content: space-between; }
+header > div { display: grid; gap: 6px; min-width: 0; }
+h1 { font: 700 1.6rem/1.2 var(--mono); margin: 0; color: #eef3f5; }
+h1 sup { color: #5fd7ff; font-size: .6em; }
+h2 { font: 700 1rem/1.3 var(--mono); margin: 0; color: #eef3f5; text-wrap: balance; }
+p { margin: 0; max-width: 65ch; }
+.lead { color: var(--page-muted); }
+.meta { font: 12px var(--mono); color: var(--page-muted); letter-spacing: .05em; text-transform: uppercase; }
+.switch { display: inline-flex; border: 1px solid var(--hairline); border-radius: 8px; padding: 3px; gap: 3px; background: var(--chip); }
+.switch button {
+  font: 13px var(--mono); color: var(--page-muted); background: transparent; border: 0; border-radius: 6px;
+  padding: 6px 12px; cursor: pointer;
+}
+.switch button[aria-pressed="true"] { background: #243039; color: #eef3f5; }
+.switch button:focus-visible { outline: 2px solid #5fd7ff; outline-offset: 1px; }
+section { display: grid; gap: 14px; }
+.cap { color: var(--page-muted); font-size: 14px; }
+.grid { display: grid; gap: 20px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 34rem), 1fr)); align-items: start; }
+figure { margin: 0; display: grid; gap: 8px; min-width: 0; }
+figcaption { font-size: 13px; color: var(--page-muted); }
+code { font: .9em var(--mono); }
+
+/* Terminal */
+.term { background: var(--bg); color: var(--fg); border: 1px solid var(--hairline); border-radius: 10px; font: 13px/1.45 var(--mono); overflow-x: auto; min-width: 0; }
+.screen { padding: 14px 12px; display: grid; gap: 14px; min-width: 34rem; }
+.screen.wide { min-width: 56rem; }
+.box { position: relative; border: 1px solid var(--bc); border-radius: 8px; padding: 12px 12px 12px; display: grid; gap: 1px; }
+.box.search { --bc: var(--b-search); }
+.box.list { --bc: var(--b-list); }
+.box.preview { --bc: var(--b-preview); }
+.box.config { --bc: var(--b-config); }
+.edge { position: absolute; display: flex; gap: 0; line-height: 1; white-space: pre; background: transparent; }
+.edge.tl { top: 0; left: 8px; transform: translateY(-50%); }
+.edge.tr { top: 0; right: 8px; transform: translateY(-50%); }
+.edge.bl { bottom: 0; left: 8px; transform: translateY(50%); }
+.tag { background: var(--bg); padding: 0 1px; }
+.tag::before { content: "┐"; color: var(--bc); }
+.tag::after { content: "┌"; color: var(--bc); }
+.line { white-space: pre; min-height: 1.45em; }
+.row { display: flex; justify-content: space-between; gap: 16px; white-space: pre; min-height: 1.45em; }
+.sel { background: var(--sel-bg); color: var(--sel-fg); }
+.ac { color: var(--accent); }
+.mu { color: var(--muted); }
+.ok { color: var(--ok); }
+.wa { color: var(--warn); }
+.er { color: var(--error); }
+.st { color: var(--title); font-weight: 700; }
+.hit { color: var(--accent); font-weight: 700; }
+.panes { display: grid; grid-template-columns: 2fr 3fr; gap: 0; align-items: stretch; }
+.opts { display: grid; grid-template-columns: minmax(0, 1fr) auto 15rem; gap: 0 10px; }
+.vbar { border-left: 1px solid var(--inactive); }
+.desc { white-space: normal; padding-top: 1.45em; }
+.input { border: 1px solid var(--accent); border-radius: 6px; padding: 3px 10px; margin: 3px 0; white-space: pre; }
+
+/* Cores */
+.swatches { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr)); }
+.sw { display: flex; gap: 10px; align-items: center; min-width: 0; }
+.chipc { width: 26px; height: 26px; border-radius: 6px; border: 1px solid var(--hairline); flex: none; }
+.sw div { display: grid; font-size: 13px; min-width: 0; }
+.sw code { color: var(--page-muted); font-size: 12px; }
+.tablewrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; padding: 8px 12px 8px 0; border-bottom: 1px solid var(--hairline); vertical-align: top; }
+th { font: 12px var(--mono); color: var(--page-muted); letter-spacing: .05em; text-transform: uppercase; font-weight: 400; }
+td:first-child { font-family: var(--mono); color: #5fd7ff; white-space: nowrap; }
+@media (prefers-reduced-motion: no-preference) { .term { transition: background-color .2s; } }
+</style>
+
+<div class="wrap" id="wrap" data-t="escuro">
+  <header>
+    <div>
+      <div class="meta">UI v2 · prévia das telas</div>
+      <h1>devtator<sup>v2</sup></h1>
+      <p class="lead">Visual inspirado no btop, com identidade própria. As pastas são exemplos. A fonte e o espaçamento do navegador são aproximados.</p>
+    </div>
+    <div class="switch" role="group" aria-label="Tema">
+      <button type="button" id="t-escuro" data-t="escuro" aria-pressed="true">devtator</button>
+      <button type="button" id="t-claro" data-t="claro" aria-pressed="false">devtator-claro</button>
+    </div>
+  </header>
+
+  <section>
+    <h2>Busca</h2>
+    <p class="cap">Três caixas numeradas, cada uma com a cor da sua função. As teclas ficam como botões na borda de baixo da busca. A prévia mostra a branch de cada subpasta.</p>
+    <figure>
+      <div class="term"><div class="screen wide">
+        <div class="box search">
+          <span class="edge tl"><span class="mu" style="color:var(--bc)">─</span><span class="tag"><span class="ac">¹</span><span class="st">busca</span></span></span>
+          <span class="edge tr"><span class="tag"><span class="mu">claude · skip</span></span><span style="color:var(--bc)">─</span></span>
+          <div class="row"><span><span class="ac">❯ </span>loj<span class="ac">▏</span></span><span class="mu">2 / 12</span></div>
+          <span class="edge bl"><span style="color:var(--bc)">─</span><span class="tag"><span class="ac">↵</span> <span class="mu">abrir</span></span><span class="tag"><span class="ac">→</span> <span class="mu">entrar</span></span><span class="tag"><span class="ac">←</span> <span class="mu">voltar</span></span><span class="tag"><span class="ac">F2</span> <span class="mu">opções</span></span><span class="tag"><span class="ac">esc</span> <span class="mu">limpar</span></span></span>
+        </div>
+        <div class="panes">
+          <div class="box list">
+            <span class="edge tl"><span style="color:var(--bc)">─</span><span class="tag"><span class="ac">²</span><span class="st">projetos</span></span><span class="tag"><span class="mu">/var/www</span></span></span>
+            <div class="row sel"><span><span class="ac">▌</span><span class="hit">loj</span>a</span><span><span class="ac">★</span>  <span class="mu">main</span></span></div>
+            <div class="row"><span> <span class="hit">loj</span>a-antiga</span><span class="mu">dev</span></div>
+            <div class="line"> </div><div class="line"> </div><div class="line"> </div><div class="line"> </div>
+          </div>
+          <div class="box preview">
+            <span class="edge tl"><span style="color:var(--bc)">─</span><span class="tag"><span class="ac">³</span><span class="st">prévia</span></span><span class="tag"><span class="mu">loja</span></span></span>
+            <div class="row"><span>api</span><span class="mu">develop</span></div>
+            <div class="row"><span>app</span><span class="mu">feat/carrinho</span></div>
+            <div class="row"><span>docs</span><span></span></div>
+            <div class="row"><span>infra</span><span class="mu">main</span></div>
+            <div class="line"> </div>
+            <div class="line mu">4 pastas · git main</div>
+          </div>
+        </div>
+      </div></div>
+      <figcaption>Filtro "loj". As letras que casaram ficam em destaque, ★ marca as recentes. Com filtro, Esc só limpa; com o filtro vazio, sai.</figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <h2>Menu de opções (F2)</h2>
+    <p class="cap">Mesmo formato do menu de opções do btop: abas, lista, descrição ao lado e ◂ valor ▸. Tudo é aplicado na hora. Enter salva, Esc desfaz.</p>
+    <div class="grid">
+      <figure>
+        <div class="term"><div class="screen">
+          <div class="box config">
+            <span class="edge tl"><span style="color:var(--bc)">─</span><span class="tag"><span class="st">devtator</span></span><span class="tag"><span class="mu">¹geral</span></span><span class="tag"><span class="ac">²</span><span class="st">visual</span></span></span>
+            <span class="edge tr"><span class="tag"><span class="mu">opções</span></span><span style="color:var(--bc)">─</span></span>
+            <div class="opts">
+              <div>
+                <div class="line"> </div>
+                <div class="row sel"><span><span class="ac">▌</span>theme               <span class="ac">◂ </span><span class="st">devtator</span><span class="ac"> ▸</span></span><span></span></div>
+                <div class="line"> <span class="mu">theme_background    </span>ligado</div>
+                <div class="line"> <span class="mu">rounded_corners     </span>ligado</div>
+                <div class="line"> <span class="mu">show_preview        </span>ligado</div>
+                <div class="line"> <span class="mu">show_git_branch     </span>ligado</div>
+                <div class="line"> </div>
+              </div>
+              <div class="vbar"></div>
+              <div class="desc">Tema das cores.<br>Crie o seu copiando um tema de <span class="mu">/usr/share/devtator/themes</span> para <span class="mu">~/.config/devtator/themes</span>.</div>
+            </div>
+            <span class="edge bl"><span style="color:var(--bc)">─</span><span class="tag"><span class="ac">↑↓</span> <span class="mu">opção</span></span><span class="tag"><span class="ac">←→</span> <span class="mu">valor</span></span><span class="tag"><span class="ac">tab</span> <span class="mu">aba</span></span><span class="tag"><span class="ac">↵</span> <span class="mu">salvar</span></span><span class="tag"><span class="ac">esc</span> <span class="mu">cancelar</span></span></span>
+          </div>
+        </div></div>
+        <figcaption>Aba visual. A descrição da direita é o mesmo texto do comentário no config.toml.</figcaption>
+      </figure>
+
+      <figure>
+        <div class="term"><div class="screen">
+          <div class="box config">
+            <span class="edge tl"><span style="color:var(--bc)">─</span><span class="tag"><span class="st">devtator</span></span><span class="tag"><span class="ac">¹</span><span class="st">geral</span></span><span class="tag"><span class="mu">²visual</span></span></span>
+            <span class="edge tr"><span class="tag"><span class="mu">opções</span></span><span style="color:var(--bc)">─</span></span>
+            <div class="opts">
+              <div>
+                <div class="line"> </div>
+                <div class="row sel"><span><span class="ac">▌</span>base_dir            <span class="st">/var/www</span></span><span></span></div>
+                <div class="line"> <span class="mu">harness             </span>Claude Code</div>
+                <div class="line"> <span class="mu">max_recents         </span>20</div>
+                <div class="line"> <span class="mu">show_hidden         </span>desligado</div>
+                <div class="line"><span class="mu">editar </span><span class="st">base_dir</span></div>
+                <div class="input">/var/w<span class="ac">▏</span></div>
+                <div class="row sel"><span><span class="ac">▌ </span><span class="hit">w</span>ww<span class="mu">/</span></span><span></span></div>
+                <div class="line">  back<span class="hit">w</span>ard<span class="mu">/</span></div>
+                <div class="line er">✗ pasta não existe</div>
+              </div>
+              <div class="vbar"></div>
+              <div class="desc">Pasta onde a busca começa.<br>O ← sobe além dela, até a raiz /.</div>
+            </div>
+            <span class="edge bl"><span style="color:var(--bc)">─</span><span class="tag"><span class="ac">↵</span> <span class="mu">confirmar</span></span><span class="tag"><span class="ac">tab</span> <span class="mu">completar</span></span><span class="tag"><span class="ac">↑↓</span> <span class="mu">sugestão</span></span><span class="tag"><span class="ac">esc</span> <span class="mu">cancelar</span></span></span>
+          </div>
+        </div></div>
+        <figcaption>Aba geral, editando a pasta base. O campo tem cursor de verdade e as sugestões de pasta.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>Primeiro uso</h2>
+    <p class="cap">O assistente só aparece na primeira vez. Os passos ficam como botões na borda de cima. No passo do tema, ←→ troca e a tela muda de cor na hora.</p>
+    <figure>
+      <div class="term"><div class="screen">
+        <div class="box config">
+          <span class="edge tl"><span style="color:var(--bc)">─</span><span class="tag"><span class="st">devtator</span></span><span class="tag"><span class="ok">✓pasta</span></span><span class="tag"><span class="ok">✓harness</span></span><span class="tag"><span class="ac">●tema</span></span><span class="tag"><span class="mu">○revisar</span></span></span>
+          <span class="edge tr"><span class="tag"><span class="mu">3/4</span></span><span style="color:var(--bc)">─</span></span>
+          <div class="line"> </div>
+          <div class="line st">Qual tema usar?</div>
+          <div class="line"> </div>
+          <div class="row"><span>   <span class="ac">◂  </span><span class="st" id="tema-nome">devtator</span><span class="ac">  ▸</span></span><span class="mu" id="tema-n">1 de 2</span></div>
+          <div class="line"> </div>
+          <div class="box list" style="max-width:24rem">
+            <span class="edge tl"><span style="color:var(--bc)">─</span><span class="tag"><span class="ac">²</span><span class="st">projetos</span></span></span>
+            <div class="row sel"><span><span class="ac">▌</span>loja</span><span><span class="ac">★</span>  <span class="mu">main</span></span></div>
+            <div class="row"><span> notas</span><span class="mu">develop</span></div>
+          </div>
+          <div class="line"><span class="ok">✓ ok</span>    <span class="wa">● aviso</span>    <span class="er">✗ erro</span></div>
+          <div class="line"> </div>
+          <div class="line mu">seus temas: ~/.config/devtator/themes</div>
+          <span class="edge bl"><span style="color:var(--bc)">─</span><span class="tag"><span class="ac">↵</span> <span class="mu">escolher</span></span><span class="tag"><span class="ac">←→</span> <span class="mu">trocar</span></span><span class="tag"><span class="ac">esc</span> <span class="mu">voltar</span></span></span>
+        </div>
+      </div></div>
+      <figcaption>Passo 3 de 4. Os temas que você criar também aparecem nesta lista.</figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <h2>Cores do tema</h2>
+    <p class="cap">Todas no arquivo do tema. Nenhuma tela usa cor fixa. Cor que faltar num tema seu usa a do <code>devtator</code>.</p>
+    <div class="term" style="padding:14px"><div class="swatches">
+      <div class="sw"><span class="chipc" style="background:var(--bg)"></span><div>bg<code>fundo</code></div></div>
+      <div class="sw"><span class="chipc" style="background:var(--fg)"></span><div>fg<code>texto</code></div></div>
+      <div class="sw"><span class="chipc" style="background:var(--accent)"></span><div>accent<code>teclas, busca, seleção</code></div></div>
+      <div class="sw"><span class="chipc" style="background:var(--muted)"></span><div>muted<code>branch, descrições</code></div></div>
+      <div class="sw"><span class="chipc" style="background:var(--sel-bg)"></span><div>selected_bg<code>linha selecionada</code></div></div>
+      <div class="sw"><span class="chipc" style="background:var(--b-list)"></span><div>box_list<code>borda da lista</code></div></div>
+      <div class="sw"><span class="chipc" style="background:var(--b-preview)"></span><div>box_preview<code>borda da prévia</code></div></div>
+      <div class="sw"><span class="chipc" style="background:var(--ok)"></span><div>ok<code>✓</code></div></div>
+      <div class="sw"><span class="chipc" style="background:var(--warn)"></span><div>warn<code>aviso</code></div></div>
+      <div class="sw"><span class="chipc" style="background:var(--error)"></span><div>error<code>✗</code></div></div>
+    </div></div>
+  </section>
+
+  <section>
+    <h2>Teclas</h2>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Tecla</th><th>Busca</th><th>Opções (F2)</th></tr></thead>
+        <tbody>
+          <tr><td>Enter</td><td>Abre o harness na pasta</td><td>Salva. Em texto, edita</td></tr>
+          <tr><td>→ ou /</td><td>Entra na pasta</td><td>Próximo valor</td></tr>
+          <tr><td>←</td><td>Volta uma pasta, até /</td><td>Valor anterior</td></tr>
+          <tr><td>↑ ↓</td><td>Move a seleção</td><td>Escolhe a opção</td></tr>
+          <tr><td>Tab, 1 2</td><td></td><td>Troca de aba</td></tr>
+          <tr><td>Esc</td><td>Limpa o filtro. Vazio, sai</td><td>Desfaz e volta</td></tr>
+          <tr><td>F2 ou Ctrl+G</td><td>Abre as opções</td><td></td></tr>
+          <tr><td>Ctrl+C</td><td>Sai</td><td>Sai sem salvar</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+<script>
+(function () {
+  var names = { escuro: ["devtator", "1 de 2"], claro: ["devtator-claro", "2 de 2"] };
+  function set(t) {
+    document.getElementById("wrap").dataset.t = t;
+    document.querySelectorAll(".switch button").forEach(function (b) {
+      b.setAttribute("aria-pressed", String(b.dataset.t === t));
+    });
+    document.getElementById("tema-nome").textContent = names[t][0];
+    document.getElementById("tema-n").textContent = names[t][1];
+    try { localStorage.setItem("devtator-tema", t); } catch (e) {}
+  }
+  document.querySelectorAll(".switch button").forEach(function (b) {
+    b.addEventListener("click", function () { set(b.dataset.t); });
+  });
+  try { var saved = localStorage.getItem("devtator-tema"); if (names[saved]) set(saved); } catch (e) {}
+})();
+</script>
