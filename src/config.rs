@@ -30,7 +30,6 @@ pub struct Config {
     pub theme: String,
     pub theme_background: bool,
     pub rounded_corners: bool,
-    pub show_preview: bool,
     pub show_git_branch: bool,
 }
 
@@ -44,7 +43,6 @@ impl Default for Config {
             theme: theme::DEFAULT.to_string(),
             theme_background: true,
             rounded_corners: true,
-            show_preview: true,
             show_git_branch: true,
         }
     }
@@ -52,64 +50,41 @@ impl Default for Config {
 
 pub struct OptionInfo {
     pub key: &'static str,
-    /// Índice em `TABS`.
-    pub tab: usize,
     pub desc: &'static str,
 }
 
-pub const TABS: [&str; 2] = ["geral", "visual"];
-
-/// Cada opção do `Config`, com a aba do menu F2 e a descrição.
-/// A descrição é um texto só: vira o comentário do arquivo e o texto do menu.
-pub static OPTIONS: [OptionInfo; 9] = [
-    OptionInfo {
-        key: "base_dir",
-        tab: 0,
-        desc: "Pasta onde a busca começa.\nO ← sobe além dela, até a raiz /.",
-    },
+/// Cada opção do `Config` com a descrição dela.
+/// A descrição é um texto só: vira o comentário do arquivo e a ajuda da tela de opções.
+/// A primeira linha é a explicação, as outras são detalhes.
+pub static OPTIONS: [OptionInfo; 8] = [
+    OptionInfo { key: "base_dir", desc: "Pasta onde a busca começa.\nO ← sobe além dela, até a raiz /." },
     OptionInfo {
         key: "harness",
-        tab: 0,
         desc: "Comando que abre o harness na pasta escolhida.\nRoda com sh -c, então aliases do shell não funcionam aqui.",
     },
     OptionInfo {
         key: "max_recents",
-        tab: 0,
-        desc: "Quantas pastas abertas lembrar. Elas aparecem no topo, com ★.\nDe 0 a 50. 0 desliga.",
+        desc: "Quantas pastas abertas lembrar. Elas aparecem no topo da lista.\nDe 0 a 50. 0 desliga.",
     },
-    OptionInfo {
-        key: "show_hidden",
-        tab: 0,
-        desc: "Mostrar as pastas que começam com . (ocultas).",
-    },
+    OptionInfo { key: "show_hidden", desc: "Mostrar as pastas que começam com . (ocultas)." },
+    OptionInfo { key: "show_git_branch", desc: "Mostrar a branch do git ao lado de cada pasta.\nLê o .git/HEAD, sem rodar o git." },
     OptionInfo {
         key: "theme",
-        tab: 1,
-        desc: "Tema das cores.\nCrie o seu copiando um tema de /usr/share/devtator/themes para ~/.config/devtator/themes.",
+        desc: "Cores da interface. ←→ troca e já aplica.\nTemas seus: ~/.config/devtator/themes/",
     },
     OptionInfo {
         key: "theme_background",
-        tab: 1,
-        desc: "Pintar o fundo com a cor do tema.\nDesligado usa o fundo do terminal. Tema claro em terminal escuro fica ilegível.",
+        desc: "Fundo pintado com a cor do tema, ou o fundo do seu terminal.\nTema claro com o fundo de um terminal escuro fica ilegível.",
     },
-    OptionInfo {
-        key: "rounded_corners",
-        tab: 1,
-        desc: "Cantos arredondados nas caixas (╭╮). Desligado usa cantos retos (┌┐).",
-    },
-    OptionInfo {
-        key: "show_preview",
-        tab: 1,
-        desc: "Mostrar a caixa de prévia ao lado da lista.\nEla só aparece com o terminal de 80 colunas ou mais.",
-    },
-    OptionInfo {
-        key: "show_git_branch",
-        tab: 1,
-        desc: "Mostrar a branch do git na lista e na prévia.\nLê o .git/HEAD de cada pasta, sem rodar o git.",
-    },
+    OptionInfo { key: "rounded_corners", desc: "Cantos da caixa: arredondados (╭╮) ou retos (┌┐)." },
 ];
 
-const HEADER: &str = "#? Configuração do devtator. Edite à mão ou pelo menu F2.\n\
+/// Descrição de uma opção do `Config`.
+pub fn desc(key: &str) -> &'static str {
+    OPTIONS.iter().find(|o| o.key == key).map_or("", |o| o.desc)
+}
+
+const HEADER: &str = "#? Configuração do devtator. Edite à mão ou nas opções (F2).\n\
                       #? Opção que faltar usa o valor padrão.\n";
 
 fn home() -> PathBuf {
@@ -282,7 +257,9 @@ mod tests {
         assert_eq!(old.harness, "codex --yolo");
         assert_eq!(old.theme, theme::DEFAULT); // o resto vem do padrão
         assert_eq!(old.max_recents, 20);
-        assert!(old.theme_background && old.show_preview);
+        assert!(old.theme_background && old.show_git_branch);
+        // opção que não existe mais (show_preview) é ignorada, não quebra a config
+        assert!(toml::from_str::<Config>("show_preview = true\n").is_ok());
         assert!(toml::from_str::<Config>("max_recents = \"muitos\"").is_err());
     }
 

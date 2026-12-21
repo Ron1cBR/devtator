@@ -1,25 +1,20 @@
-//! Tela de busca: lista de pastas com filtro fuzzy e prévia à direita.
+//! Tela de busca no layout Paleta: uma caixa centralizada, com a busca em cima e a lista embaixo.
 
 use std::path::{Path, PathBuf};
 
 use ratatui::Frame;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::Style;
+use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{List, ListItem, ListState, Paragraph};
+use ratatui::widgets::Paragraph;
 
 use crate::Action;
 use crate::config::{self, Config};
-use crate::theme::{SUP, Theme, spread, truncate};
-
-/// Largura mínima para mostrar a prévia ao lado da lista.
-const WIDE: u16 = 80;
+use crate::theme::{Theme, pad};
 
 struct Entry {
     name: String,
     branch: Option<String>,
-    recent: bool,
 }
 
 pub struct Search {
@@ -30,8 +25,9 @@ pub struct Search {
     query: String,
     /// Índice em `entries` + posições das letras que casaram com a busca.
     filtered: Vec<(usize, Vec<usize>)>,
-    state: ListState,
-    warning: Option<String>,
+    selected: Option<usize>,
+    /// Primeira linha visível da lista, para a seleção nunca sair da tela.
+    offset: usize,
 }
 
 /// Letras da busca na mesma ordem dentro do nome, sem diferenciar maiúsculas.
@@ -53,19 +49,15 @@ pub fn fuzzy(query: &str, name: &str) -> Option<(usize, Vec<usize>)> {
     Some((score, positions))
 }
 
-fn plural(n: usize, one: &str, many: &str) -> String {
-    format!("{n} {}", if n == 1 { one } else { many })
+/// Nome do programa do harness, para o canto da caixa. Ex.: `claude`.
+pub fn harness_name(cmd: &str) -> String {
+    let prog = config::program(cmd).unwrap_or("harness");
+    Path::new(prog).file_name().and_then(|n| n.to_str()).unwrap_or(prog).to_string()
 }
 
-/// Nome curto do harness para o canto do topo. Ex.: `claude · skip`.
-fn harness_label(cmd: &str) -> String {
-    let prog = config::program(cmd).unwrap_or("?");
-    let name = Path::new(prog).file_name().and_then(|n| n.to_str()).unwrap_or(prog);
-    let skip = ["--dangerously-skip-permissions", "--yolo", "--trust-all-tools"];
-    match skip.iter().any(|flag| cmd.split_whitespace().any(|t| t == *flag)) {
-        true => format!("{name} · skip"),
-        false => name.to_string(),
-    }
+/// Largura da caixa: ocupa terminais estreitos inteiros e fica entre 64 e 88 colunas nos largos.
+pub fn box_width(cols: u16) -> u16 {
+    if cols < 64 { cols } else { cols.saturating_sub(16).clamp(64, 88) }
 }
 
 impl Search {
@@ -77,16 +69,16 @@ impl Search {
             entries: Vec::new(),
             query: String::new(),
             filtered: Vec::new(),
-            state: ListState::default(),
-            warning: None,
+            selected: None,
+            offset: 0,
         };
         search.load(cfg, None);
         search
     }
 
-    /// Recarrega a pasta atual com as opções novas (depois do menu de opções).
+    /// Recarrega a pasta atual com as opções novas (depois das opções).
     pub fn reload(&mut self, cfg: &Config, base: PathBuf) {
-        let keep = self.selected().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()));
+        let keep = self.selected_path().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()));
         if base != self.base {
             self.cwd = base.clone(); // pasta base mudou: recomeça nela
         }
@@ -99,15 +91,12 @@ impl Search {
     fn load(&mut self, cfg: &Config, select: Option<&str>) {
         let mut entries: Vec<Entry> = config::list_subdirs(&self.cwd, cfg.show_hidden)
             .into_iter()
-            .map(|name| {
-                let path = self.cwd.join(&name);
-                Entry {
-                    branch: if cfg.show_git_branch { config::git_branch(&path) } else { None },
-                    recent: self.recents.contains(&path),
-                    name,
-                }
+            .map(|name| Entry {
+                branch: if cfg.show_git_branch { config::git_branch(&self.cwd.join(&name)) } else { None },
+                name,
             })
             .collect();
+        // ponytail: recentes só sobem para o topo; a coluna "aberto há" da proposta precisa guardar a hora
         entries.sort_by_key(|e| {
             let path = self.cwd.join(&e.name);
             self.recents.iter().position(|r| *r == path).unwrap_or(usize::MAX)
@@ -117,7 +106,7 @@ impl Search {
         self.refilter();
         if let Some(name) = select {
             if let Some(row) = self.filtered.iter().position(|(i, _)| self.entries[*i].name == name) {
-                self.state.select(Some(row));
+                self.selected = Some(row);
             }
         }
     }
@@ -131,16 +120,17 @@ impl Search {
             .collect();
         hits.sort_by_key(|h| h.0); // estável: empate mantém recentes no topo
         self.filtered = hits.into_iter().map(|(_, i, pos)| (i, pos)).collect();
-        self.state.select(if self.filtered.is_empty() { None } else { Some(0) });
+        self.selected = if self.filtered.is_empty() { None } else { Some(0) };
+        self.offset = 0;
     }
 
-    fn selected(&self) -> Option<PathBuf> {
-        let row = self.state.selected()?;
+    fn selected_path(&self) -> Option<PathBuf> {
+        let row = self.selected?;
         Some(self.cwd.join(&self.entries[self.filtered[row].0].name))
     }
 
     fn enter(&mut self, cfg: &Config) {
-        if let Some(path) = self.selected() {
+        if let Some(path) = self.selected_path() {
             self.cwd = path;
             self.load(cfg, None);
         }
@@ -160,12 +150,11 @@ impl Search {
             return;
         }
         let len = self.filtered.len() as isize;
-        let row = self.state.selected().unwrap_or(0) as isize;
-        self.state.select(Some((row + delta).rem_euclid(len) as usize));
+        let row = self.selected.unwrap_or(0) as isize;
+        self.selected = Some((row + delta).rem_euclid(len) as usize);
     }
 
     pub fn key(&mut self, key: KeyEvent, cfg: &Config) -> Action {
-        self.warning = None;
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         match key.code {
             KeyCode::Esc if !self.query.is_empty() => {
@@ -176,13 +165,10 @@ impl Search {
             KeyCode::F(2) => return Action::OpenOptions,
             KeyCode::Char('g') if ctrl => return Action::OpenOptions,
             KeyCode::Enter => {
-                let dir = self.selected().or_else(|| self.entries.is_empty().then(|| self.cwd.clone()));
-                if let Some(dir) = dir {
-                    if config::is_installed(&cfg.harness) {
-                        return Action::Open(dir);
-                    }
-                    let prog = config::program(&cfg.harness).unwrap_or("harness");
-                    self.warning = Some(format!("✗ {prog} não encontrado no PATH · F2 opções"));
+                let dir = self.selected_path().or_else(|| self.entries.is_empty().then(|| self.cwd.clone()));
+                // harness ausente: o aviso embaixo da caixa já explica, Enter não faz nada
+                if let Some(dir) = dir.filter(|_| config::is_installed(&cfg.harness)) {
+                    return Action::Open(dir);
                 }
             }
             KeyCode::Right | KeyCode::Char('/') => self.enter(cfg),
@@ -203,147 +189,120 @@ impl Search {
         Action::None
     }
 
-    pub fn draw(&mut self, f: &mut Frame, t: &Theme, cfg: &Config, notice: Option<&str>) {
+    /// Mensagem no lugar da lista: pasta sem subpastas ou nada encontrado.
+    fn message(&self, t: &Theme, cfg: &Config) -> Vec<Vec<Span<'static>>> {
+        let parent = self.cwd.parent().map(|p| config::display(p));
+        let mut lines = vec![vec![]];
+        if self.entries.is_empty() {
+            let name = self.cwd.file_name().map_or("/".into(), |n| n.to_string_lossy().into_owned());
+            lines.push(vec![t.span(t.muted, "Nenhuma subpasta aqui.")]);
+            lines.push(vec![]);
+            lines.push(vec![t.span(t.fg, "enter"), t.span(t.muted, format!(" abre o {} em {name}", harness_name(&cfg.harness)))]);
+            if let Some(p) = parent {
+                lines.push(vec![t.span(t.fg, "←"), t.span(t.muted, format!(" volta para {p}"))]);
+            }
+        } else {
+            lines.push(vec![t.span(t.muted, "Nada encontrado para "), t.bold(self.query.clone())]);
+            lines.push(vec![]);
+            lines.push(vec![t.span(t.fg, "esc"), t.span(t.muted, " limpa o filtro")]);
+            if let Some(p) = parent {
+                lines.push(vec![t.span(t.fg, "←"), t.span(t.muted, format!(" sobe para {p}"))]);
+            }
+        }
+        lines
+    }
+
+    pub fn draw(&mut self, f: &mut Frame, t: &Theme, cfg: &Config, warning: Option<&str>) {
         let area = f.area();
         t.fill(f, area);
-        let [top, body] = Layout::vertical([Constraint::Length(3), Constraint::Min(0)]).areas(area);
+        let w = box_width(area.width);
+        // 1 de margem em cima + 4 da caixa (bordas, busca, divisória) + teclas + aviso
+        let rows = area.height.saturating_sub(7).max(1) as usize;
+        let h = (rows as u16 + 4).min(area.height.saturating_sub(1));
+        let rect = Rect { x: area.x + (area.width - w) / 2, y: area.y + 1.min(area.height), width: w, height: h };
+        if rect.height < 4 {
+            return; // terminal pequeno demais para a caixa
+        }
+        let inner_w = w.saturating_sub(2) as usize;
+        let cw = inner_w.saturating_sub(2); // largura do conteúdo, sem a marca e a folga
 
-        // ¹busca: campo, contador e teclas na borda de baixo
-        let buttons: &[(&str, &str)] = &[
-            ("↵", "abrir"),
-            ("→", "entrar"),
-            ("←", "voltar"),
-            ("F2", "opções"),
-            ("esc", if self.query.is_empty() { "sair" } else { "limpar" }),
-        ];
-        let mut block = t
-            .panel(t.box_search)
-            .title_top(t.edge(t.box_search, vec![t.heading(SUP[0], "busca")], false))
-            .title_top(t.edge(t.box_search, vec![vec![t.span(t.muted, harness_label(&cfg.harness))]], true));
-        block = match (&self.warning, notice) {
-            (Some(w), _) => block.title_bottom(t.edge(t.box_search, vec![vec![t.span(t.error, w.clone())]], false)),
-            (None, Some(n)) => block.title_bottom(t.edge(t.box_search, vec![vec![t.span(t.warn, n.to_string())]], false)),
-            (None, None) => block.title_bottom(t.buttons(t.box_search, buttons)),
+        let installed = config::is_installed(&cfg.harness);
+        let name = harness_name(&cfg.harness);
+        let path = crate::theme::truncate(&config::display(&self.cwd), cw.saturating_sub(name.chars().count() + 6));
+        let block = t
+            .panel(t.line)
+            .title_top(t.title(vec![t.bold(path)]))
+            .title_top(t.title_right(vec![t.span(if installed { t.accent } else { t.warn }, name.clone())]));
+        f.render_widget(block, rect);
+
+        let line_at = |f: &mut Frame, y: u16, line: Line| {
+            f.render_widget(Paragraph::new(line), Rect { x: rect.x + 1, y, width: rect.width - 2, height: 1 });
         };
-        let width = block.inner(top).width as usize;
+
+        // busca
+        let mut left = vec![t.span(t.accent, "› "), t.bold(self.query.clone()), Span::raw(" ")];
+        if self.query.is_empty() {
+            left.push(t.span(t.muted, " digite para filtrar"));
+        }
         let count = format!("{} / {}", self.filtered.len(), self.entries.len());
-        let prompt = spread(
-            vec![t.span(t.accent, "❯ "), Span::raw(self.query.clone()), t.span(t.accent, "▏")],
-            vec![t.span(t.muted, count)],
-            width,
-        );
-        f.render_widget(Paragraph::new(prompt).block(block), top);
+        line_at(f, rect.y + 1, t.item(false, left, vec![t.span(t.muted, count)], inner_w));
+        let qw = self.query.chars().count() as u16;
+        f.set_cursor_position((rect.x + 4 + qw.min(cw as u16), rect.y + 1));
+        t.divider(f, rect, rect.y + 2);
 
-        if cfg.show_preview && body.width >= WIDE {
-            let [list, preview] =
-                Layout::horizontal([Constraint::Percentage(40), Constraint::Percentage(60)]).areas(body);
-            self.draw_list(f, list, t);
-            self.draw_preview(f, preview, t, cfg);
-        } else {
-            self.draw_list(f, body, t);
-        }
-    }
-
-    fn draw_list(&mut self, f: &mut Frame, area: Rect, t: &Theme) {
-        let path = truncate(&config::display(&self.cwd), (area.width as usize).saturating_sub(18));
-        let block = t.panel(t.box_list).title_top(t.edge(
-            t.box_list,
-            vec![t.heading(SUP[1], "projetos"), vec![t.span(t.muted, path)]],
-            false,
-        ));
-        let message = |spans: Vec<Span<'static>>| Paragraph::new(vec![Line::default(), Line::from(spans)]);
-        if self.entries.is_empty() {
-            let p = message(vec![t.span(t.muted, "sem subpastas · "), t.span(t.accent, "↵"), t.span(t.muted, " abre esta pasta")]);
-            return f.render_widget(p.block(block), area);
-        }
+        // lista
+        let rows = (rect.height - 4) as usize;
         if self.filtered.is_empty() {
-            let text = format!("nada encontrado para \"{}\" · ", self.query);
-            let p = message(vec![t.span(t.muted, text), t.span(t.accent, "esc"), t.span(t.muted, " limpa")]);
-            return f.render_widget(p.block(block), area);
-        }
-
-        let width = block.inner(area).width.saturating_sub(1) as usize; // 1 = "▌"
-        let selected = self.state.selected();
-        let items: Vec<ListItem> = self
-            .filtered
-            .iter()
-            .enumerate()
-            .map(|(row, (i, positions))| {
-                let entry = &self.entries[*i];
-                let base = match selected == Some(row) {
-                    true => Style::new().fg(t.selected_fg),
-                    false => Style::new(),
-                };
-                let left = t.highlighted(&entry.name, positions, base);
-                let mut right = Vec::new();
-                if entry.recent {
-                    right.push(t.span(t.accent, "★"));
-                }
-                if let Some(branch) = &entry.branch {
-                    right.push(Span::raw("  "));
-                    right.push(t.span(t.muted, truncate(branch, 24)));
-                }
-                ListItem::new(spread(left, right, width))
-            })
-            .collect();
-
-        let list = List::new(items)
-            .block(block)
-            .highlight_symbol(t.span(t.accent, "▌"))
-            .highlight_style(Style::new().bg(t.selected_bg));
-        f.render_stateful_widget(list, area, &mut self.state);
-    }
-
-    fn draw_preview(&self, f: &mut Frame, area: Rect, t: &Theme, cfg: &Config) {
-        let heading = t.heading(SUP[2], "prévia");
-        let Some(path) = self.selected() else {
-            let block = t.panel(t.box_preview).title_top(t.edge(t.box_preview, vec![heading], false));
-            return f.render_widget(block, area);
-        };
-        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let block = t.panel(t.box_preview).title_top(t.edge(
-            t.box_preview,
-            vec![heading, vec![t.span(t.muted, truncate(&name, 30))]],
-            false,
-        ));
-        let inner = block.inner(area);
-        let width = inner.width as usize;
-        let room = inner.height.saturating_sub(2) as usize; // linha vazia + resumo
-
-        // ponytail: lê a pasta e o .git/HEAD das subpastas a cada desenho; cache se um dia pesar
-        let subdirs = config::list_subdirs(&path, cfg.show_hidden);
-        let branch_of = |name: &str| match cfg.show_git_branch {
-            true => config::git_branch(&path.join(name)),
-            false => None,
-        };
-        let line = |name: &String| {
-            let right = branch_of(name).map(|b| vec![t.span(t.muted, truncate(&b, 24))]).unwrap_or_default();
-            spread(vec![Span::raw(name.clone())], right, width)
-        };
-
-        let mut lines: Vec<Line> = Vec::new();
-        if subdirs.is_empty() {
-            lines.push(Line::from(t.span(t.muted, "sem subpastas")));
-        } else if subdirs.len() <= room {
-            lines.extend(subdirs.iter().map(line));
+            for (i, spans) in self.message(t, cfg).into_iter().take(rows).enumerate() {
+                line_at(f, rect.y + 3 + i as u16, t.item(false, spans, vec![], inner_w));
+            }
         } else {
-            let shown = room.saturating_sub(1);
-            lines.extend(subdirs.iter().take(shown).map(line));
-            lines.push(Line::from(t.span(t.muted, format!("… mais {}", subdirs.len() - shown))));
+            let sel = self.selected.unwrap_or(0);
+            if sel < self.offset {
+                self.offset = sel;
+            } else if sel >= self.offset + rows {
+                self.offset = sel + 1 - rows;
+            }
+            let bw = (cw / 4).clamp(10, 18);
+            for (i, (idx, pos)) in self.filtered.iter().enumerate().skip(self.offset).take(rows) {
+                let entry = &self.entries[*idx];
+                let is_sel = i == sel;
+                let left = t.highlighted(&entry.name, pos, t.name_style(is_sel));
+                let right = match &entry.branch {
+                    Some(b) => vec![t.span(t.muted, pad(b, bw))],
+                    None => vec![],
+                };
+                line_at(f, rect.y + 3 + (i - self.offset) as u16, t.item(is_sel, left, right, inner_w));
+            }
         }
-        lines.push(Line::default());
-        let mut summary = plural(subdirs.len(), "pasta", "pastas");
-        if let Some(b) = cfg.show_git_branch.then(|| config::git_branch(&path)).flatten() {
-            summary.push_str(&format!(" · git {b}"));
+
+        // teclas e aviso embaixo da caixa
+        let below = |f: &mut Frame, dy: u16, line: Line| {
+            let y = rect.bottom() + dy;
+            if y < area.bottom() {
+                f.render_widget(Paragraph::new(line), Rect { x: rect.x + 2, y, width: rect.width - 2, height: 1 });
+            }
+        };
+        let esc = if self.query.is_empty() { "sair" } else { "limpar" };
+        below(f, 0, t.keys(&[("enter", "abrir"), ("→", "entrar"), ("←", "voltar"), ("esc", esc), ("f2", "opções")]));
+        let note = match (installed, warning) {
+            (false, _) => Some(Line::from(vec![
+                t.span(t.warn, format!("! {name} não encontrado no PATH. ")),
+                t.span(t.fg, "f2"),
+                t.span(t.muted, " troca o harness"),
+            ])),
+            (true, Some(w)) => Some(Line::from(t.span(t.warn, format!("! {w}")))),
+            (true, None) => None,
+        };
+        if let Some(note) = note {
+            below(f, 1, note);
         }
-        lines.push(Line::from(t.span(t.muted, summary)));
-        f.render_widget(Paragraph::new(lines).block(block), area);
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Search, fuzzy};
+    use super::{Search, box_width, fuzzy};
     use crate::config::Config;
     use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
@@ -356,12 +315,21 @@ mod tests {
         let mut s = Search::new(tmp.join("a/b"), &cfg);
         s.key(KeyEvent::from(KeyCode::Left), &cfg);
         assert_eq!(s.cwd, tmp.join("a"));
-        assert_eq!(s.selected(), Some(tmp.join("a/b"))); // volta com a pasta de onde veio selecionada
+        assert_eq!(s.selected_path(), Some(tmp.join("a/b"))); // volta com a pasta de onde veio selecionada
         for _ in 0..64 {
             s.key(KeyEvent::from(KeyCode::Left), &cfg);
         }
         assert_eq!(s.cwd, std::path::PathBuf::from("/")); // para na raiz, sem travar
         std::fs::remove_dir_all(&tmp).unwrap();
+    }
+
+    #[test]
+    fn largura_da_caixa() {
+        // os três tamanhos da proposta: 60, 80 e 128 colunas
+        assert_eq!(box_width(60), 60);
+        assert_eq!(box_width(80), 64);
+        assert_eq!(box_width(128), 88);
+        assert_eq!(box_width(20), 20);
     }
 
     #[test]

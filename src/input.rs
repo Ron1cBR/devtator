@@ -1,15 +1,11 @@
-//! Campo de texto com cursor e as sugestões de pasta. Usado no assistente e no menu de opções.
+//! Campo de texto com cursor e as sugestões de pasta. Usado nas opções.
 
-use ratatui::Frame;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use ratatui::layout::Rect;
-use ratatui::style::Style;
-use ratatui::text::{Line, Span};
-use ratatui::widgets::Paragraph;
+use ratatui::text::Line;
 
 use crate::config;
 use crate::search::fuzzy;
-use crate::theme::{Theme, spread};
+use crate::theme::Theme;
 
 /// Campo de texto com cursor e as teclas de edição do terminal.
 #[derive(Default, Clone)]
@@ -142,43 +138,30 @@ pub fn accept(input: &mut TextInput, name: &str) {
     *input = TextInput { text, cursor };
 }
 
-/// Campo com borda em destaque e o cursor real do terminal.
-/// Texto maior que o campo rola para o cursor ficar sempre visível.
-pub fn draw(f: &mut Frame, area: Rect, input: &TextInput, t: &Theme) {
-    let block = t.panel(t.accent);
-    let inner = block.inner(area);
-    let room = inner.width.saturating_sub(1) as usize; // 1 para o cursor no fim
-    let offset = input.cursor.saturating_sub(room);
-    let visible: String = input.text.chars().skip(offset).take(room).collect();
-    f.render_widget(Paragraph::new(visible).block(block), area);
-    f.set_cursor_position((inner.x + (input.cursor - offset) as u16, inner.y));
-}
-
 /// Linhas das sugestões: sempre `max` linhas + uma de "… mais N", para a caixa não pular.
+/// `inner_w` é a largura dentro das bordas da caixa.
 pub fn suggestion_lines(
     t: &Theme,
     sugg: &[(String, Vec<usize>)],
     pick: usize,
     max: usize,
-    width: usize,
+    inner_w: usize,
 ) -> Vec<Line<'static>> {
     let shown = sugg.len().min(max);
-    let mut lines: Vec<Line> = Vec::new();
-    for (i, (name, pos)) in sugg.iter().take(shown).enumerate() {
-        let sel = i == pick;
-        let style = if sel { Style::new().fg(t.selected_fg) } else { Style::new() };
-        let mut spans = vec![if sel { t.span(t.accent, "▌ ") } else { Span::raw("  ") }];
-        spans.extend(t.highlighted(name, pos, style));
-        spans.push(t.span(t.muted, "/"));
-        let mut line = spread(spans, vec![], width);
-        if sel {
-            line = line.style(Style::new().bg(t.selected_bg));
-        }
-        lines.push(line);
-    }
+    let mut lines: Vec<Line> = sugg
+        .iter()
+        .take(shown)
+        .enumerate()
+        .map(|(i, (name, pos))| {
+            let sel = i == pick;
+            let mut spans = t.highlighted(name, pos, t.name_style(sel));
+            spans.push(t.span(t.muted, "/"));
+            t.item(sel, spans, vec![], inner_w)
+        })
+        .collect();
     lines.resize(max, Line::default());
     lines.push(match sugg.len() > shown {
-        true => Line::from(t.span(t.muted, format!("  … mais {}", sugg.len() - shown))),
+        true => t.item(false, vec![t.span(t.muted, format!("… mais {}", sugg.len() - shown))], vec![], inner_w),
         false => Line::default(),
     });
     lines
@@ -225,7 +208,7 @@ mod tests {
         let names: Vec<String> = suggestions(&input, false).into_iter().map(|s| s.0).collect();
         assert_eq!(names, ["albatroz", "alpha"]); // ocultas ficam de fora
         let all: Vec<String> = suggestions(&TextInput::new(format!("{t}/")), true).into_iter().map(|s| s.0).collect();
-        assert!(all.contains(&".oculta".to_string())); // com show_hidden aparecem
+        assert!(all.contains(&".oculta".to_string())); // com pastas ocultas = sim aparecem
         accept(&mut input, "alpha");
         assert_eq!(input.text, format!("{t}/alpha/"));
         assert_eq!(input.cursor, input.len());

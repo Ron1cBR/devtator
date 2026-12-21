@@ -1,0 +1,31 @@
+#? Tema papel: claro sépia, tinta cor de tijolo.
+#? Para criar o seu, copie este arquivo para ~/.config/devtator/themes/<nome>.toml,
+#? mude as cores e escolha o tema nas opções (F2). Cor que faltar usa a do tema devtator.
+#? Formato: "#rrggbb". "default" usa a cor do terminal.
+
+#* Fundo. Só é pintado com a opção fundo = do tema.
+bg = "#f4efe4"
+
+#* Texto.
+fg = "#2b2620"
+
+#* Texto secundário: branch, contador e teclas.
+muted = "#6b604f"
+
+#* Bordas e divisórias.
+line = "#cbbd9f"
+
+#* Letras que casaram na busca, marca da seleção e a seta da busca.
+accent = "#b4451f"
+
+#* Fundo da linha selecionada.
+select = "#e6d9bf"
+
+#* Sucesso: salvo, encontrado.
+ok = "#4f7a28"
+
+#* Aviso: harness não encontrado.
+warn = "#8a6100"
+
+#* Erro: pasta ou tema inválidos.
+error = "#b3261e"

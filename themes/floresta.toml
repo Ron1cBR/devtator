@@ -1,0 +1,31 @@
+#? Tema floresta: escuro calmo, verde-água.
+#? Para criar o seu, copie este arquivo para ~/.config/devtator/themes/<nome>.toml,
+#? mude as cores e escolha o tema nas opções (F2). Cor que faltar usa a do tema devtator.
+#? Formato: "#rrggbb". "default" usa a cor do terminal.
+
+#* Fundo. Só é pintado com a opção fundo = do tema.
+bg = "#0f1714"
+
+#* Texto.
+fg = "#cfe0d6"
+
+#* Texto secundário: branch, contador e teclas.
+muted = "#7d9a8b"
+
+#* Bordas e divisórias.
+line = "#2d5244"
+
+#* Letras que casaram na busca, marca da seleção e a seta da busca.
+accent = "#5fe3c0"
+
+#* Fundo da linha selecionada.
+select = "#183329"
+
+#* Sucesso: salvo, encontrado.
+ok = "#b5d86a"
+
+#* Aviso: harness não encontrado.
+warn = "#e6c35c"
+
+#* Erro: pasta ou tema inválidos.
+error = "#f07178"

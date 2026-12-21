@@ -1,4 +1,4 @@
-//! Identidade visual: o tema carregado de arquivo e as peças visuais no estilo btop.
+//! Identidade visual: o tema carregado de arquivo e as peças visuais.
 //! Nenhuma tela usa cor fixa: toda cor sai daqui.
 
 use std::borrow::Cow;
@@ -9,35 +9,31 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Clear, Padding};
+use ratatui::widgets::{Block, BorderType, Clear};
 
 use crate::config;
 
 /// Temas que vêm com o devtator. O primeiro é o padrão e a reserva das cores que faltarem.
-const BUILTIN: [(&str, &str); 2] = [
+const BUILTIN: [(&str, &str); 6] = [
     ("devtator", include_str!("../themes/devtator.toml")),
     ("devtator-claro", include_str!("../themes/devtator-claro.toml")),
+    ("brasa", include_str!("../themes/brasa.toml")),
+    ("floresta", include_str!("../themes/floresta.toml")),
+    ("papel", include_str!("../themes/papel.toml")),
+    ("meia-noite", include_str!("../themes/meia-noite.toml")),
 ];
 pub const DEFAULT: &str = BUILTIN[0].0;
 /// Onde o `.deb` instala os temas, para você copiar e editar.
 pub const SYSTEM_DIR: &str = "/usr/share/devtator/themes";
-/// Números dos títulos das caixas, como no btop.
-pub const SUP: [&str; 9] = ["¹", "²", "³", "⁴", "⁵", "⁶", "⁷", "⁸", "⁹"];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Theme {
     pub bg: Color,
     pub fg: Color,
-    pub title: Color,
-    pub accent: Color,
     pub muted: Color,
-    pub inactive: Color,
-    pub selected_bg: Color,
-    pub selected_fg: Color,
-    pub box_search: Color,
-    pub box_list: Color,
-    pub box_preview: Color,
-    pub box_config: Color,
+    pub line: Color,
+    pub accent: Color,
+    pub select: Color,
     pub ok: Color,
     pub warn: Color,
     pub error: Color,
@@ -48,28 +44,18 @@ pub struct Theme {
 impl Theme {
     fn blank() -> Self {
         let c = Color::Reset;
-        Self {
-            bg: c, fg: c, title: c, accent: c, muted: c, inactive: c, selected_bg: c, selected_fg: c,
-            box_search: c, box_list: c, box_preview: c, box_config: c, ok: c, warn: c, error: c,
-            rounded: true,
-        }
+        Self { bg: c, fg: c, muted: c, line: c, accent: c, select: c, ok: c, warn: c, error: c, rounded: true }
     }
 
     /// Nome no arquivo de cada cor.
-    fn slots(&mut self) -> [(&'static str, &mut Color); 15] {
+    fn slots(&mut self) -> [(&'static str, &mut Color); 9] {
         [
             ("bg", &mut self.bg),
             ("fg", &mut self.fg),
-            ("title", &mut self.title),
-            ("accent", &mut self.accent),
             ("muted", &mut self.muted),
-            ("inactive", &mut self.inactive),
-            ("selected_bg", &mut self.selected_bg),
-            ("selected_fg", &mut self.selected_fg),
-            ("box_search", &mut self.box_search),
-            ("box_list", &mut self.box_list),
-            ("box_preview", &mut self.box_preview),
-            ("box_config", &mut self.box_config),
+            ("line", &mut self.line),
+            ("accent", &mut self.accent),
+            ("select", &mut self.select),
             ("ok", &mut self.ok),
             ("warn", &mut self.warn),
             ("error", &mut self.error),
@@ -92,51 +78,45 @@ impl Theme {
         Span::styled(s, Style::new().fg(color))
     }
 
-    pub fn strong(&self) -> Style {
-        Style::new().fg(self.title).add_modifier(Modifier::BOLD)
+    /// Texto em destaque: a cor do texto, em negrito.
+    pub fn bold<'a>(&self, s: impl Into<Cow<'a, str>>) -> Span<'a> {
+        Span::styled(s, Style::new().fg(self.fg).add_modifier(Modifier::BOLD))
     }
 
-    /// Caixa com a borda na cor do papel dela.
+    /// Caixa com a borda nesta cor.
     pub fn panel<'a>(&self, border: Color) -> Block<'a> {
         Block::bordered()
             .border_type(if self.rounded { BorderType::Rounded } else { BorderType::Plain })
             .border_style(Style::new().fg(border))
-            .padding(Padding::horizontal(1))
     }
 
-    /// Título da caixa: número em destaque e nome.
-    pub fn heading(&self, num: &'static str, name: &'static str) -> Vec<Span<'static>> {
-        vec![self.span(self.accent, num), Span::styled(name, self.strong())]
+    /// Título na borda de cima: `─ texto ` à esquerda.
+    pub fn title<'a>(&self, spans: Vec<Span<'a>>) -> Line<'a> {
+        let mut out = vec![self.span(self.line, "─ ")];
+        out.extend(spans);
+        out.push(Span::raw(" "));
+        Line::from(out)
     }
 
-    /// Linha de borda com pedaços `┐…┌`, a marca do btop. `right` encosta à direita.
-    pub fn edge<'a>(&self, border: Color, tags: Vec<Vec<Span<'a>>>, right: bool) -> Line<'a> {
-        let b = Style::new().fg(border);
+    /// Título na borda de cima, encostado à direita: ` texto ─`.
+    pub fn title_right<'a>(&self, spans: Vec<Span<'a>>) -> Line<'a> {
+        let mut out = vec![Span::raw(" ")];
+        out.extend(spans);
+        out.push(self.span(self.line, " ─"));
+        Line::from(out).right_aligned()
+    }
+
+    /// Linha de teclas embaixo da caixa: tecla no texto normal, descrição apagada.
+    pub fn keys(&self, pairs: &[(&str, &str)]) -> Line<'static> {
         let mut spans = Vec::new();
-        if !right {
-            spans.push(Span::styled("─", b));
-        }
-        for tag in tags {
-            spans.push(Span::styled("┐", b));
-            spans.extend(tag);
-            spans.push(Span::styled("┌", b));
-        }
-        if right {
-            spans.push(Span::styled("─", b));
-            return Line::from(spans).right_aligned();
+        for (i, (key, desc)) in pairs.iter().enumerate() {
+            if i > 0 {
+                spans.push(Span::raw("  "));
+            }
+            spans.push(self.span(self.fg, key.to_string()));
+            spans.push(self.span(self.muted, format!(" {desc}")));
         }
         Line::from(spans)
-    }
-
-    /// Atalhos como botões na borda: `─┐↵ abrir┌┐esc sair┌`.
-    pub fn buttons(&self, border: Color, pairs: &[(&str, &str)]) -> Line<'static> {
-        let tags = pairs
-            .iter()
-            .map(|(key, desc)| {
-                vec![self.span(self.accent, key.to_string()), Span::raw(" "), self.span(self.muted, desc.to_string())]
-            })
-            .collect();
-        self.edge(border, tags, false)
     }
 
     /// Nome com as letras que casaram com a busca em destaque.
@@ -146,6 +126,35 @@ impl Theme {
             .enumerate()
             .map(|(k, c)| Span::styled(c.to_string(), if positions.contains(&k) { hit } else { base }))
             .collect()
+    }
+
+    /// Linha de uma caixa: marca `▌` da seleção, conteúdo e uma coluna de folga, como na proposta.
+    /// `inner_w` é a largura dentro das bordas.
+    pub fn item<'a>(&self, sel: bool, left: Vec<Span<'a>>, right: Vec<Span<'a>>, inner_w: usize) -> Line<'a> {
+        let marker = if sel { self.span(self.accent, "▌") } else { Span::raw(" ") };
+        let mut spans = vec![marker];
+        spans.extend(spread(left, right, inner_w.saturating_sub(2)).spans);
+        spans.push(Span::raw(" "));
+        let line = Line::from(spans);
+        if sel { line.style(Style::new().bg(self.select)) } else { line }
+    }
+
+    /// Estilo do nome na linha selecionada (negrito) ou não.
+    pub fn name_style(&self, sel: bool) -> Style {
+        match sel {
+            true => Style::new().fg(self.fg).add_modifier(Modifier::BOLD),
+            false => Style::new().fg(self.fg),
+        }
+    }
+
+    /// Divisória `├───┤` sobre a borda da caixa, na linha `y`.
+    pub fn divider(&self, f: &mut Frame, rect: Rect, y: u16) {
+        let w = rect.width as usize;
+        if w < 2 {
+            return;
+        }
+        let line = format!("├{}┤", "─".repeat(w - 2));
+        f.render_widget(ratatui::widgets::Paragraph::new(self.span(self.line, line)), Rect { y, height: 1, ..rect });
     }
 }
 
@@ -172,6 +181,13 @@ pub fn truncate(s: &str, max: usize) -> String {
     let mut out: String = s.chars().take(max.saturating_sub(1)).collect();
     out.push('…');
     out
+}
+
+/// Texto em `n` colunas: cortado com `…` ou completado com espaços.
+pub fn pad(s: &str, n: usize) -> String {
+    let s = truncate(s, n);
+    let len = s.chars().count();
+    format!("{s}{}", " ".repeat(n.saturating_sub(len)))
 }
 
 // ---- leitura dos temas ----
@@ -215,9 +231,14 @@ fn builtin_base() -> Theme {
     parse(DEFAULT, BUILTIN[0].1, &Theme::blank(), &mut Vec::new())
 }
 
+/// Pasta dos temas do usuário.
+pub fn user_dir() -> PathBuf {
+    config::dir().join("themes")
+}
+
 /// Pastas de temas, na ordem de prioridade: os seus primeiro.
 fn dirs() -> [PathBuf; 2] {
-    [config::dir().join("themes"), PathBuf::from(SYSTEM_DIR)]
+    [user_dir(), PathBuf::from(SYSTEM_DIR)]
 }
 
 /// Texto do tema: arquivo da primeira pasta que tiver, senão o embutido.
@@ -244,30 +265,7 @@ pub fn load(name: &str) -> (Theme, Vec<String>) {
     (theme, warnings)
 }
 
-/// Nomes de todos os temas disponíveis, em ordem alfabética.
-pub fn names() -> Vec<String> {
-    let mut names: Vec<String> = BUILTIN.iter().map(|(n, _)| n.to_string()).collect();
-    for dir in dirs() {
-        for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
-            let path = entry.path();
-            if path.extension() == Some("toml".as_ref()) {
-                if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
-                    names.push(stem.to_string());
-                }
-            }
-        }
-    }
-    names.sort();
-    names.dedup();
-    names
-}
-
-/// Pasta dos temas do usuário, para mostrar na tela.
-pub fn user_dir() -> PathBuf {
-    config::dir().join("themes")
-}
-
-/// Tema já ajustado pelas opções visuais do config.
+/// Tema já ajustado pelas opções de aparência do config.
 pub fn for_config(cfg: &config::Config) -> (Theme, Vec<String>) {
     let (mut theme, warnings) = load(&cfg.theme);
     theme.rounded = cfg.rounded_corners;
@@ -277,17 +275,41 @@ pub fn for_config(cfg: &config::Config) -> (Theme, Vec<String>) {
     (theme, warnings)
 }
 
+/// Nomes de todos os temas disponíveis: os que vêm com o app primeiro, depois os seus.
+pub fn names() -> Vec<String> {
+    let mut names: Vec<String> = BUILTIN.iter().map(|(n, _)| n.to_string()).collect();
+    let mut extra = Vec::new();
+    for dir in dirs() {
+        for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.extension() == Some("toml".as_ref()) {
+                if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+                    if !names.iter().any(|n| n == stem) && !extra.iter().any(|n: &String| n == stem) {
+                        extra.push(stem.to_string());
+                    }
+                }
+            }
+        }
+    }
+    extra.sort();
+    names.extend(extra);
+    names
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn temas_embutidos_sem_aviso() {
+    fn temas_embutidos_completos_e_sem_aviso() {
         for (name, text) in BUILTIN {
             let mut warnings = Vec::new();
             let theme = parse(name, text, &Theme::blank(), &mut warnings);
             assert!(warnings.is_empty(), "{name}: {warnings:?}");
-            assert_ne!(theme.accent, Color::Reset, "{name} sem accent");
+            let mut theme = theme;
+            for (key, slot) in theme.slots() {
+                assert_ne!(*slot, Color::Reset, "{name} sem a cor {key}");
+            }
         }
     }
 
@@ -323,7 +345,7 @@ mod tests {
         let dirs = [user.clone(), system.clone()];
 
         assert_eq!(find_in(&dirs, "devtator").unwrap(), "accent = \"#010203\"");
-        assert!(find_in(&dirs, "devtator-claro").unwrap().contains("#0969da")); // embutido
+        assert!(find_in(&dirs, "papel").unwrap().contains("#b4451f")); // embutido
         assert_eq!(find_in(&dirs, "nao-existe"), None);
         assert_eq!(find_in(&dirs, "../user/devtator"), None); // só nome, nunca caminho
         fs::remove_dir_all(&tmp).unwrap();
