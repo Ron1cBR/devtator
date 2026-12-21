@@ -9,4 +9,4 @@ Launcher de terminal para abrir projetos com um harness de IA (ex.: Claude Code)
 - `docs/visao.md` guarda a ideia geral; atualizar quando uma decisão mudar o rumo.
 - Começar pequeno: só o que a spec atual pede. Ideias futuras vão para a seção "Depois" da visão.
 - Textos da interface e docs em português.
-- Comando: `devtator`, com alias `dt` no shell.
+- Comando: `devtator`. O pacote `.deb` (`scripts/build-deb.sh`) cria o link `/usr/bin/dev`.

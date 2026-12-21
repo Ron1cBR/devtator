@@ -2,7 +2,7 @@
 
 ## O que é
 
-Um workspace de terminal para desenvolvimento. Você digita `dt`, escolhe o projeto só pelo teclado e o harness padrão (ex.: Claude Code) abre nessa pasta.
+Um workspace de terminal para desenvolvimento. Você digita `dev`, escolhe o projeto só pelo teclado e o harness padrão (ex.: Claude Code) abre nessa pasta.
 
 Referências: VS Code, Claude Code, Orca e Plannotator.
 

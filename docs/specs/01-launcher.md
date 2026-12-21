@@ -30,9 +30,9 @@ Abre a lista das subpastas da pasta base.
 |---|---|
 | Digitar | Filtra a lista (fuzzy: `cfl` encontra `confluenti`) |
 | `↑` `↓` | Move a seleção |
-| `→` | Entra na pasta selecionada e limpa o filtro |
+| `→` ou `/` | Entra na pasta selecionada e limpa o filtro (`confl/api` + `Enter` abre `confluenti/api`) |
 | `←` ou Backspace com filtro vazio | Volta para a pasta de cima (não sobe acima da base) |
-| `Enter` | Abre o harness na pasta selecionada |
+| `Enter` | Abre o harness na pasta selecionada. Numa pasta sem subpastas, abre a pasta atual |
 | `Esc` | Sai |
 
 - Pastas abertas recentemente aparecem no topo.
@@ -44,8 +44,15 @@ Abre a lista das subpastas da pasta base.
 - [ ] Digitar `confl` em `/var/www` deixa só `confluenti`.
 - [ ] `→` entra, `←` volta, `Enter` abre o harness na pasta certa.
 - [ ] Abre em menos de 50 ms.
+- [ ] Depois de instalar o `.deb`, `dev` abre o devtator.
 
-## Em aberto
+## Abrir o harness
 
-- `Enter`: o harness substitui o devtator no mesmo terminal, ou abre numa aba/janela nova?
-- Ao fechar o harness, volta para o devtator ou para o shell?
+- `Enter` abre o harness no mesmo terminal, no lugar do devtator.
+- Ao fechar o harness, você volta para o shell de onde rodou `dt`.
+- Funciona em qualquer emulador de terminal (Terminator, GNOME Terminal, VS Code etc.), porque não depende de nenhum deles.
+- Como funciona: o devtator restaura o terminal, entra na pasta escolhida e troca o próprio processo pelo harness (`exec` de `sh -c "<harness>"`). O devtator deixa de existir, então quando o harness termina sobra só o shell.
+
+## Instalação
+
+`scripts/build-deb.sh` gera `target/devtator_<versão>_<arch>.deb`. Instale com `sudo dpkg -i <arquivo>`. O pacote coloca `/usr/bin/devtator` e o link `/usr/bin/dev`, que funciona como um alias em qualquer shell.
