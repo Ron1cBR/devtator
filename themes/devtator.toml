@@ -1,0 +1,37 @@
+#? Tema devtator, a identidade visual padrão do devtator.
+#? Para criar o seu, copie este arquivo para ~/.config/devtator/themes/<nome>.toml,
+#? mude as cores e escolha o tema no menu F2. Cor que faltar usa a deste tema.
+#? Formato das cores: "#rrggbb". "default" usa a cor do terminal.
+
+#* Fundo. Só é pintado se theme_background = true.
+bg = "#11151a"
+
+#* Texto normal.
+fg = "#c9d1d9"
+
+#* Títulos das caixas.
+title = "#e6edf3"
+
+#* Teclas de atalho, letras que casaram na busca, números das caixas e a marca da seleção.
+accent = "#5fd7ff"
+
+#* Informação secundária: branch, contador e descrições.
+muted = "#7d8590"
+
+#* Divisórias e itens apagados.
+inactive = "#30363d"
+
+#* Fundo e texto da linha selecionada.
+selected_bg = "#1f2a33"
+selected_fg = "#ffffff"
+
+#* Borda de cada caixa: busca, lista de projetos, prévia e configuração.
+box_search = "#5fd7ff"
+box_list = "#87afff"
+box_preview = "#af87ff"
+box_config = "#5fd7ff"
+
+#* Estados: pasta encontrada, aviso e erro.
+ok = "#87d787"
+warn = "#ffd75f"
+error = "#ff5f5f"

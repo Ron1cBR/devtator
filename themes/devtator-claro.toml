@@ -1,0 +1,37 @@
+#? Tema devtator-claro: a identidade do devtator para terminal claro.
+#? Para criar o seu, copie este arquivo para ~/.config/devtator/themes/<nome>.toml,
+#? mude as cores e escolha o tema no menu F2. Cor que faltar usa a do tema devtator.
+#? Formato das cores: "#rrggbb". "default" usa a cor do terminal.
+
+#* Fundo. Só é pintado se theme_background = true.
+bg = "#f6f8fa"
+
+#* Texto normal.
+fg = "#1f2328"
+
+#* Títulos das caixas.
+title = "#0d1117"
+
+#* Teclas de atalho, letras que casaram na busca, números das caixas e a marca da seleção.
+accent = "#0969da"
+
+#* Informação secundária: branch, contador e descrições.
+muted = "#59636e"
+
+#* Divisórias e itens apagados.
+inactive = "#d0d7de"
+
+#* Fundo e texto da linha selecionada.
+selected_bg = "#dbe9f9"
+selected_fg = "#0d1117"
+
+#* Borda de cada caixa: busca, lista de projetos, prévia e configuração.
+box_search = "#0969da"
+box_list = "#0550ae"
+box_preview = "#8250df"
+box_config = "#0969da"
+
+#* Estados: pasta encontrada, aviso e erro.
+ok = "#1a7f37"
+warn = "#9a6700"
+error = "#cf222e"

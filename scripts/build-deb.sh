@@ -11,8 +11,9 @@ pkg=target/deb/devtator
 out="target/devtator_${version}_${arch}.deb"
 
 rm -rf "$pkg"
-mkdir -p "$pkg/DEBIAN" "$pkg/usr/bin"
+mkdir -p "$pkg/DEBIAN" "$pkg/usr/bin" "$pkg/usr/share/devtator/themes"
 install -m 755 target/release/devtator "$pkg/usr/bin/devtator"
+install -m 644 themes/*.toml "$pkg/usr/share/devtator/themes/"
 ln -s devtator "$pkg/usr/bin/dev"
 
 cat > "$pkg/DEBIAN/control" <<EOF

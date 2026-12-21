@@ -1,168 +1,39 @@
-//! Tela de configuração em 3 passos: pasta base, harness e revisar.
+//! Assistente do primeiro uso: pasta base, harness, tema e revisar.
+//! Depois do primeiro uso, quem configura é o menu de opções (F2).
 
-use std::path::PathBuf;
+use std::cmp::Ordering;
 
 use ratatui::Frame;
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::{Constraint, Flex, Layout, Rect};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Paragraph};
+use ratatui::widgets::Paragraph;
 
 use crate::Action;
-use crate::config::{self, Config};
-use crate::search::fuzzy;
-use crate::theme::{self, accent, error, keys, muted, ok, panel, spread, strong};
+use crate::config::{self, Config, HARNESSES};
+use crate::input::{self, TextInput};
+use crate::theme::{self, Theme, spread};
 
-// Todos sem pedir permissão, no mesmo padrão dos aliases xclaude, xcodex e xkiro.
-const OPTIONS: [(&str, &str); 3] = [
-    ("Claude Code", "claude --dangerously-skip-permissions"),
-    ("Codex", "codex --yolo"),
-    ("Kiro", "kiro-cli chat --trust-all-tools"),
-];
-const OTHER: usize = OPTIONS.len(); // "Outro comando…"
-const STEPS: [&str; 3] = ["Pasta base", "Harness", "Revisar"];
+const OTHER: usize = HARNESSES.len(); // "Outro comando…"
+const STEPS: [&str; 4] = ["pasta", "harness", "tema", "revisar"];
 const MAX_WIDTH: u16 = 78;
 /// Sugestões visíveis abaixo do campo. O espaço fica reservado para a caixa não pular.
 const MAX_SUGGESTIONS: usize = 6;
 
-/// Campo de texto com cursor e as teclas de edição do terminal.
-#[derive(Default)]
-struct TextInput {
-    text: String,
-    /// Posição do cursor em caracteres, não em bytes.
-    cursor: usize,
-}
-
-fn is_sep(c: char) -> bool {
-    c == '/' || c == ' '
-}
-
-impl TextInput {
-    fn new(text: String) -> Self {
-        let cursor = text.chars().count();
-        Self { text, cursor }
-    }
-
-    fn len(&self) -> usize {
-        self.text.chars().count()
-    }
-
-    fn chars(&self) -> Vec<char> {
-        self.text.chars().collect()
-    }
-
-    fn byte(&self, i: usize) -> usize {
-        self.text.char_indices().nth(i).map_or(self.text.len(), |(b, _)| b)
-    }
-
-    /// Volta para logo depois da `/` (ou espaço) anterior.
-    fn jump_left(&self) -> usize {
-        let c = self.chars();
-        let mut i = self.cursor;
-        if i > 0 && is_sep(c[i - 1]) {
-            i -= 1;
-        }
-        while i > 0 && !is_sep(c[i - 1]) {
-            i -= 1;
-        }
-        i
-    }
-
-    /// Avança para logo depois da próxima `/` (ou espaço).
-    fn jump_right(&self) -> usize {
-        let c = self.chars();
-        let mut i = self.cursor;
-        while i < c.len() && !is_sep(c[i]) {
-            i += 1;
-        }
-        (i + 1).min(c.len())
-    }
-
-    /// Teclas de edição. Devolve true se a tecla foi tratada.
-    fn key(&mut self, key: KeyEvent) -> bool {
-        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
-        let len = self.len();
-        match key.code {
-            KeyCode::Left if ctrl => self.cursor = self.jump_left(),
-            KeyCode::Right if ctrl => self.cursor = self.jump_right(),
-            KeyCode::Left => self.cursor = self.cursor.saturating_sub(1),
-            KeyCode::Right => self.cursor = (self.cursor + 1).min(len),
-            KeyCode::Home => self.cursor = 0,
-            KeyCode::End => self.cursor = len,
-            KeyCode::Char('a') if ctrl => self.cursor = 0,
-            KeyCode::Char('e') if ctrl => self.cursor = len,
-            KeyCode::Char('u') if ctrl => {
-                let b = self.byte(self.cursor);
-                self.text.replace_range(..b, "");
-                self.cursor = 0;
-            }
-            KeyCode::Backspace if self.cursor > 0 => {
-                self.cursor -= 1;
-                let b = self.byte(self.cursor);
-                self.text.remove(b);
-            }
-            KeyCode::Delete if self.cursor < len => {
-                let b = self.byte(self.cursor);
-                self.text.remove(b);
-            }
-            KeyCode::Char(c) if !ctrl => {
-                let b = self.byte(self.cursor);
-                self.text.insert(b, c);
-                self.cursor += 1;
-            }
-            _ => return false,
-        }
-        true
-    }
-}
-
-/// Trecho do caminho onde está o cursor: de depois da `/` anterior até a próxima `/`.
-fn segment(input: &TextInput) -> (usize, usize) {
-    let c = input.chars();
-    let cur = input.cursor;
-    let start = c[..cur].iter().rposition(|&ch| ch == '/').map_or(0, |i| i + 1);
-    let end = c[cur..].iter().position(|&ch| ch == '/').map_or(c.len(), |i| cur + i);
-    (start, end)
-}
-
-/// Subpastas que completam o que foi digitado antes do cursor, melhores primeiro,
-/// com as posições das letras que casaram.
-fn suggestions(input: &TextInput) -> Vec<(String, Vec<usize>)> {
-    let (start, _) = segment(input);
-    if start == 0 {
-        return Vec::new(); // ainda não tem `/`
-    }
-    let c = input.chars();
-    let parent: String = c[..start].iter().collect();
-    let typed: String = c[start..input.cursor].iter().collect();
-    let mut hits: Vec<(usize, String, Vec<usize>)> = config::list_subdirs(&config::expand_home(&parent))
-        .into_iter()
-        .filter_map(|name| fuzzy(&typed, &name).map(|(score, pos)| (score, name, pos)))
-        .collect();
-    hits.sort_by_key(|h| h.0); // estável: empate fica em ordem alfabética
-    hits.into_iter().map(|(_, name, pos)| (name, pos)).collect()
-}
-
-/// Troca o trecho do cursor pela pasta escolhida e põe o cursor depois da `/`.
-fn accept(input: &mut TextInput, name: &str) {
-    let c = input.chars();
-    let (start, end) = segment(input);
-    let mut text: String = c[..start].iter().collect();
-    text.push_str(name);
-    text.push('/');
-    let cursor = text.chars().count();
-    text.extend(c[end..].iter().skip(1)); // a `/` seguinte já foi posta acima
-    *input = TextInput { text, cursor };
-}
-
 pub struct Setup {
     step: usize,
+    /// Opções que não têm passo próprio (show_hidden, rounded_corners...) vêm daqui.
+    cfg: Config,
     base: TextInput,
     /// Sugestão selecionada abaixo do campo da pasta.
     pick: usize,
     choice: usize,
     custom: TextInput,
+    themes: Vec<String>,
+    theme_idx: usize,
+    /// Tema em uso na tela. Muda na hora no passo Tema.
+    theme: Theme,
     /// Aviso de por que a configuração abriu (ex.: pasta base apagada).
     note: Option<String>,
     error: Option<String>,
@@ -171,34 +42,61 @@ pub struct Setup {
 enum Row<'a> {
     Text(Line<'a>),
     Input(&'a TextInput),
+    /// Amostra de uma caixa no tema escolhido.
+    Sample,
+}
+
+impl Row<'_> {
+    fn height(&self) -> u16 {
+        match self {
+            Row::Text(_) => 1,
+            Row::Input(_) => 3,
+            Row::Sample => 4,
+        }
+    }
 }
 
 impl Setup {
     pub fn new(prev: Option<&Config>, note: Option<String>) -> Self {
-        let base = TextInput::new(prev.map_or(config::DEFAULT_BASE.to_string(), |c| c.base_dir.clone()));
-        let (choice, custom) = match prev {
-            Some(c) => match OPTIONS.iter().position(|(_, cmd)| *cmd == c.harness) {
-                Some(i) => (i, TextInput::default()),
-                None => (OTHER, TextInput::new(c.harness.clone())),
-            },
-            None => (0, TextInput::default()),
+        let cfg = prev.cloned().unwrap_or_default();
+        let (choice, custom) = match HARNESSES.iter().position(|(_, cmd)| *cmd == cfg.harness) {
+            Some(i) => (i, TextInput::default()),
+            None => (OTHER, TextInput::new(cfg.harness.clone())),
         };
-        Self { step: 0, base, pick: 0, choice, custom, note, error: None }
+        let themes = theme::names();
+        let theme_idx = themes.iter().position(|n| *n == cfg.theme).unwrap_or(0);
+        let (theme, _) = theme::for_config(&cfg);
+        Self {
+            step: 0,
+            base: TextInput::new(cfg.base_dir.clone()),
+            pick: 0,
+            choice,
+            custom,
+            themes,
+            theme_idx,
+            theme,
+            cfg,
+            note,
+            error: None,
+        }
     }
 
     pub fn fail(&mut self, msg: String) {
         self.error = Some(msg);
     }
 
-    fn base_dir(&self) -> Option<PathBuf> {
-        config::resolve_dir(&self.base.text)
-    }
-
     fn harness(&self) -> String {
-        match OPTIONS.get(self.choice) {
+        match HARNESSES.get(self.choice) {
             Some((_, cmd)) => cmd.to_string(),
             None => self.custom.text.trim().to_string(),
         }
+    }
+
+    fn set_theme(&mut self, delta: isize) {
+        let n = self.themes.len() as isize;
+        self.theme_idx = (self.theme_idx as isize + delta).rem_euclid(n) as usize;
+        self.cfg.theme = self.themes[self.theme_idx].clone();
+        self.theme = theme::for_config(&self.cfg).0;
     }
 
     pub fn key(&mut self, key: KeyEvent) -> Action {
@@ -206,14 +104,23 @@ impl Setup {
         match self.step {
             0 => return self.key_base(key),
             1 => self.key_harness(key),
-            _ => match key.code {
+            2 => match key.code {
                 KeyCode::Esc => self.step = 1,
-                KeyCode::Enter => match self.base_dir() {
+                KeyCode::Left => self.set_theme(-1),
+                KeyCode::Right => self.set_theme(1),
+                KeyCode::Enter => self.step = 3,
+                _ => {}
+            },
+            _ => match key.code {
+                KeyCode::Esc => self.step = 2,
+                KeyCode::Enter => match config::resolve_dir(&self.base.text) {
                     Some(dir) => {
-                        let base_dir = dir.to_string_lossy().into_owned();
-                        return Action::Saved(Config { base_dir, harness: self.harness() });
+                        let mut cfg = self.cfg.clone();
+                        cfg.base_dir = dir.to_string_lossy().into_owned();
+                        cfg.harness = self.harness();
+                        return Action::Saved(cfg);
                     }
-                    None => self.step = 0, // pasta sumiu entre o passo 1 e o 3
+                    None => self.step = 0, // pasta sumiu entre o passo 1 e o 4
                 },
                 _ => {}
             },
@@ -222,15 +129,15 @@ impl Setup {
     }
 
     fn key_base(&mut self, key: KeyEvent) -> Action {
-        let sugg = suggestions(&self.base);
+        let sugg = input::suggestions(&self.base, self.cfg.show_hidden);
         let shown = sugg.len().min(MAX_SUGGESTIONS);
         match key.code {
             KeyCode::Esc => return Action::Cancel,
-            KeyCode::Enter if self.base_dir().is_some() => self.step = 1,
+            KeyCode::Enter if config::resolve_dir(&self.base.text).is_some() => self.step = 1,
             // Enter com a pasta inválida completa com a sugestão, igual ao Tab
             KeyCode::Enter | KeyCode::Tab => {
                 if let Some((name, _)) = sugg.get(self.pick) {
-                    accept(&mut self.base, name);
+                    input::accept(&mut self.base, name);
                     self.pick = 0;
                 }
             }
@@ -258,91 +165,63 @@ impl Setup {
         }
     }
 
-    fn stepper(&self) -> Line<'static> {
-        let mut spans = vec![Span::raw(" ")];
-        for (i, name) in STEPS.iter().enumerate() {
-            if i > 0 {
-                spans.push(Span::raw("   "));
-            }
-            spans.push(match i.cmp(&self.step) {
-                std::cmp::Ordering::Less => ok(format!("✓ {name}")),
-                std::cmp::Ordering::Equal => accent(format!("● {name}")),
-                std::cmp::Ordering::Greater => muted(format!("○ {name}")),
-            });
-        }
-        Line::from(spans)
-    }
-
-    fn installed(cmd: &str) -> Span<'static> {
+    fn installed(&self, cmd: &str) -> Span<'static> {
+        let t = &self.theme;
         match config::is_installed(cmd) {
-            true => ok("✓ instalado"),
-            false => error("✗ não encontrado"),
+            true => t.span(t.ok, "✓ instalado"),
+            false => t.span(t.error, "✗ não encontrado"),
         }
     }
 
     fn rows(&self, width: usize) -> Vec<Row<'_>> {
+        let t = &self.theme;
         let blank = || Row::Text(Line::default());
-        let question = |q: &'static str| Row::Text(Line::from(vec![Span::raw(" "), Span::styled(q, strong())]));
-        let mut rows = vec![blank(), Row::Text(self.stepper()), blank()];
+        let question = |q: &'static str| Row::Text(Line::from(Span::styled(q, t.strong())));
+        let mut rows = vec![blank()];
         match self.step {
             0 => {
                 rows.push(question("Onde ficam os seus projetos?"));
                 rows.push(Row::Input(&self.base));
-                let sugg = suggestions(&self.base);
-                let shown = sugg.len().min(MAX_SUGGESTIONS);
-                for (i, (name, pos)) in sugg.iter().take(shown).enumerate() {
-                    let sel = i == self.pick;
-                    let style = if sel { Style::new().fg(theme::STRONG) } else { Style::new() };
-                    let mut spans = vec![if sel { accent("▌ ") } else { Span::raw("  ") }];
-                    spans.extend(theme::highlighted(name, pos, style));
-                    spans.push(muted("/"));
-                    let mut line = spread(spans, vec![], width);
-                    if sel {
-                        line = line.style(Style::new().bg(theme::SELECTED_BG));
-                    }
+                let sugg = input::suggestions(&self.base, self.cfg.show_hidden);
+                for line in input::suggestion_lines(t, &sugg, self.pick, MAX_SUGGESTIONS, width) {
                     rows.push(Row::Text(line));
                 }
-                for _ in shown..MAX_SUGGESTIONS {
-                    rows.push(blank());
-                }
-                rows.push(Row::Text(match sugg.len() > shown {
-                    true => Line::from(muted(format!("  … mais {}", sugg.len() - shown))),
-                    false => Line::default(),
-                }));
-                rows.push(Row::Text(match (self.base_dir(), sugg.get(self.pick)) {
+                rows.push(Row::Text(match (config::resolve_dir(&self.base.text), sugg.get(self.pick)) {
                     (Some(d), _) => {
-                        let n = config::list_subdirs(&d).len();
+                        let n = config::list_subdirs(&d, self.cfg.show_hidden).len();
                         let s = if n == 1 { "subpasta" } else { "subpastas" };
-                        Line::from(vec![Span::raw(" "), ok(format!("✓ pasta encontrada · {n} {s}"))])
+                        Line::from(t.span(t.ok, format!("✓ pasta encontrada · {n} {s}")))
                     }
                     (None, Some((name, _))) => Line::from(vec![
-                        Span::raw(" "),
-                        error("✗ pasta não existe · "),
-                        accent("↵"),
-                        muted(format!(" completa com {name}/")),
+                        t.span(t.error, "✗ pasta não existe · "),
+                        t.span(t.accent, "↵"),
+                        t.span(t.muted, format!(" completa com {name}/")),
                     ]),
-                    (None, None) => Line::from(vec![Span::raw(" "), error("✗ pasta não existe")]),
+                    (None, None) => Line::from(t.span(t.error, "✗ pasta não existe")),
                 }));
                 if let Some(note) = &self.note {
-                    rows.push(Row::Text(Line::from(vec![Span::raw(" "), muted(note.clone())])));
+                    rows.push(Row::Text(Line::from(t.span(t.warn, note.clone()))));
                 }
             }
             1 => {
                 rows.push(question("Qual harness abrir nos projetos?"));
                 rows.push(blank());
-                let names = OPTIONS.iter().map(|(name, _)| *name).chain(["Outro comando…"]);
+                let names = HARNESSES.iter().map(|(name, _)| *name).chain(["Outro comando…"]);
                 for (i, name) in names.enumerate() {
                     let sel = i == self.choice;
-                    let marker = if sel { accent("▌ ") } else { Span::raw("  ") };
-                    let label = if sel { Span::styled(name, strong()) } else { Span::raw(name) };
-                    let status = match OPTIONS.get(i) {
-                        Some((_, cmd)) => vec![Self::installed(cmd)],
-                        None if !self.custom.text.trim().is_empty() => vec![Self::installed(&self.custom.text)],
+                    let marker = if sel { t.span(t.accent, "▌") } else { Span::raw(" ") };
+                    let label = match sel {
+                        true => Span::styled(name, Style::new().fg(t.selected_fg)),
+                        false => Span::raw(name),
+                    };
+                    let status = match HARNESSES.get(i) {
+                        Some((_, cmd)) => vec![self.installed(cmd)],
+                        None if !self.custom.text.trim().is_empty() => vec![self.installed(&self.custom.text)],
                         None => vec![],
                     };
                     let mut line = spread(vec![marker, label], status, width);
                     if sel {
-                        line = line.style(Style::new().bg(theme::SELECTED_BG));
+                        line = line.style(Style::new().bg(t.selected_bg));
                     }
                     rows.push(Row::Text(line));
                 }
@@ -352,138 +231,126 @@ impl Setup {
                 rows.push(blank());
                 let cmd = self.harness();
                 rows.push(Row::Text(match cmd.is_empty() {
-                    true => Line::from(muted(" digite o comando que abre o harness")),
-                    false => Line::from(vec![muted(" comando: "), Span::raw(cmd)]),
+                    true => Line::from(t.span(t.muted, "digite o comando que abre o harness")),
+                    false => Line::from(vec![t.span(t.muted, "comando: "), Span::raw(cmd)]),
                 }));
             }
-            _ => {
-                let base = self.base_dir().map(|d| d.display().to_string()).unwrap_or_default();
-                let n = self.base_dir().map_or(0, |d| config::list_subdirs(&d).len());
-                let label = |l: &'static str| muted(format!(" {l:<13}"));
+            2 => {
+                rows.push(question("Qual tema usar?"));
+                rows.push(blank());
+                let name = self.themes[self.theme_idx].clone();
+                let count = format!("{} de {}", self.theme_idx + 1, self.themes.len());
                 rows.push(Row::Text(spread(
-                    vec![label("Pasta base"), Span::raw(base)],
-                    vec![muted(format!("{n} subpastas"))],
+                    vec![Span::raw("   "), t.span(t.accent, "◂  "), Span::styled(name, t.strong()), t.span(t.accent, "  ▸")],
+                    vec![t.span(t.muted, count)],
+                    width,
+                )));
+                rows.push(blank());
+                rows.push(Row::Sample);
+                rows.push(Row::Text(Line::from(vec![
+                    t.span(t.ok, "✓ ok"),
+                    Span::raw("    "),
+                    t.span(t.warn, "● aviso"),
+                    Span::raw("    "),
+                    t.span(t.error, "✗ erro"),
+                ])));
+                rows.push(blank());
+                let dir = config::display(&theme::user_dir());
+                rows.push(Row::Text(Line::from(t.span(t.muted, format!("seus temas: {dir}")))));
+            }
+            _ => {
+                let base = config::resolve_dir(&self.base.text);
+                let n = base.as_ref().map_or(0, |d| config::list_subdirs(d, self.cfg.show_hidden).len());
+                let label = |l: &'static str| t.span(t.muted, format!("{l:<12}"));
+                let shown = base.map(|d| d.display().to_string()).unwrap_or_default();
+                rows.push(Row::Text(spread(
+                    vec![label("Pasta base"), Span::raw(shown)],
+                    vec![t.span(t.muted, format!("{n} subpastas"))],
                     width,
                 )));
                 rows.push(Row::Text(Line::from(vec![label("Harness"), Span::raw(self.harness())])));
+                rows.push(Row::Text(Line::from(vec![label("Tema"), Span::raw(self.cfg.theme.clone())])));
                 rows.push(Row::Text(spread(
                     vec![label("Arquivo"), Span::raw(config::display(&config::path()))],
-                    vec![muted("pode editar à mão")],
+                    vec![t.span(t.muted, "F2 muda depois")],
                     width,
                 )));
             }
         }
         if let Some(e) = &self.error {
             rows.push(blank());
-            rows.push(Row::Text(Line::from(vec![Span::raw(" "), error(e.clone())])));
+            rows.push(Row::Text(Line::from(t.span(t.error, e.clone()))));
         }
         rows.push(blank());
         rows
     }
 
+    /// Caixa de exemplo no tema escolhido, para ver o tema antes de escolher.
+    fn draw_sample(&self, f: &mut Frame, area: Rect) {
+        let t = &self.theme;
+        let width = area.width.min(46);
+        let area = Rect { width, ..area };
+        let block = t.panel(t.box_list).title_top(t.edge(t.box_list, vec![t.heading("²", "projetos")], false));
+        let w = block.inner(area).width.saturating_sub(1) as usize;
+        let sel = spread(
+            vec![t.span(t.accent, "▌"), Span::styled("loja", Style::new().fg(t.selected_fg))],
+            vec![t.span(t.accent, "★"), Span::raw("  "), t.span(t.muted, "main")],
+            w + 1,
+        )
+        .style(Style::new().bg(t.selected_bg));
+        let other = spread(vec![Span::raw(" notas")], vec![t.span(t.muted, "develop")], w + 1);
+        f.render_widget(Paragraph::new(vec![sel, other]).block(block), area);
+    }
+
     pub fn draw(&self, f: &mut Frame) {
+        let t = &self.theme;
         let area = f.area();
+        t.fill(f, area);
         let width = area.width.min(MAX_WIDTH);
         let rows = self.rows(width.saturating_sub(4) as usize);
-        let height: u16 = rows.iter().map(|r| if let Row::Input(_) = r { 3 } else { 1 }).sum::<u16>() + 2;
+        let height = rows.iter().map(Row::height).sum::<u16>() + 2;
 
         let [col] = Layout::horizontal([Constraint::Length(width)]).flex(Flex::Center).areas(area);
         let [rect] = Layout::vertical([Constraint::Length(height)]).flex(Flex::Center).areas(col);
 
-        let footer = match self.step {
-            0 => keys(&[("↵", "próximo"), ("tab", "completar"), ("↑↓", "sugestão"), ("ctrl+←→", "pular /"), ("esc", "sair")]),
-            1 if self.choice == OTHER => keys(&[("↵", "escolher"), ("↑↓", "mover"), ("ctrl+←→", "pular"), ("esc", "voltar")]),
-            1 => keys(&[("↵", "escolher"), ("↑↓", "mover"), ("esc", "voltar")]),
-            _ => keys(&[("↵", "salvar e abrir"), ("esc", "voltar")]),
+        let b = t.box_config;
+        let mut tags = vec![vec![Span::styled("devtator", t.strong())]];
+        for (i, name) in STEPS.iter().enumerate() {
+            tags.push(vec![match i.cmp(&self.step) {
+                Ordering::Less => t.span(t.ok, format!("✓{name}")),
+                Ordering::Equal => t.span(t.accent, format!("●{name}")),
+                Ordering::Greater => t.span(t.muted, format!("○{name}")),
+            }]);
+        }
+        let footer: &[(&str, &str)] = match self.step {
+            0 => &[("↵", "próximo"), ("tab", "completar"), ("↑↓", "sugestão"), ("ctrl+←→", "pular /"), ("esc", "sair")],
+            1 if self.choice == OTHER => &[("↵", "escolher"), ("↑↓", "mover"), ("ctrl+←→", "pular"), ("esc", "voltar")],
+            1 => &[("↵", "escolher"), ("↑↓", "mover"), ("esc", "voltar")],
+            2 => &[("↵", "escolher"), ("←→", "trocar"), ("esc", "voltar")],
+            _ => &[("↵", "salvar e abrir"), ("esc", "voltar")],
         };
-        let block = panel("devtator · configuração", false)
-            .title_top(Line::from(muted(format!("{} de {}", self.step + 1, STEPS.len()))).right_aligned())
-            .title_bottom(footer);
+        let progress = format!("{}/{}", self.step + 1, STEPS.len());
+        let block = t
+            .panel(b)
+            .title_top(t.edge(b, tags, false))
+            .title_top(t.edge(b, vec![vec![t.span(t.muted, progress)]], true))
+            .title_bottom(t.buttons(b, footer));
         let inner = block.inner(rect);
         f.render_widget(block, rect);
 
         let mut y = inner.y;
         for row in rows {
-            let h = if let Row::Input(_) = row { 3 } else { 1 };
+            let h = row.height();
             if y + h > inner.bottom() {
                 break;
             }
             let r = Rect { x: inner.x, y, width: inner.width, height: h };
             match row {
                 Row::Text(line) => f.render_widget(Paragraph::new(line), r),
-                Row::Input(input) => draw_input(f, r, input),
+                Row::Input(text) => input::draw(f, r, text, t),
+                Row::Sample => self.draw_sample(f, r),
             }
             y += h;
         }
-    }
-}
-
-/// Campo com borda em destaque e o cursor real do terminal.
-/// Texto maior que o campo rola para o cursor ficar sempre visível.
-fn draw_input(f: &mut Frame, area: Rect, input: &TextInput) {
-    let block = Block::bordered()
-        .border_type(BorderType::Rounded)
-        .border_style(Style::new().fg(theme::ACCENT));
-    let inner = block.inner(area);
-    let room = inner.width.saturating_sub(2) as usize; // 1 de margem + 1 para o cursor no fim
-    let offset = input.cursor.saturating_sub(room);
-    let visible: String = input.text.chars().skip(offset).take(room).collect();
-    f.render_widget(Paragraph::new(Line::from(vec![Span::raw(" "), Span::raw(visible)])).block(block), area);
-    f.set_cursor_position((inner.x + 1 + (input.cursor - offset) as u16, inner.y));
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::fs;
-
-    fn press(input: &mut TextInput, code: KeyCode, ctrl: bool) {
-        let mods = if ctrl { KeyModifiers::CONTROL } else { KeyModifiers::NONE };
-        input.key(KeyEvent::new(code, mods));
-    }
-
-    #[test]
-    fn edita_e_pula_entre_barras() {
-        let mut t = TextInput::new("/var/www/conf".into());
-        press(&mut t, KeyCode::Left, true);
-        assert_eq!(t.cursor, 9); // /var/www/|conf
-        press(&mut t, KeyCode::Left, true);
-        assert_eq!(t.cursor, 5); // /var/|www/conf
-        press(&mut t, KeyCode::Right, true);
-        assert_eq!(t.cursor, 9);
-        press(&mut t, KeyCode::Left, false);
-        press(&mut t, KeyCode::Char('x'), false);
-        assert_eq!(t.text, "/var/wwwx/conf"); // digita no meio
-        press(&mut t, KeyCode::Backspace, false);
-        press(&mut t, KeyCode::Char('a'), true);
-        assert_eq!((t.text.as_str(), t.cursor), ("/var/www/conf", 0));
-        press(&mut t, KeyCode::Left, true);
-        assert_eq!(t.cursor, 0); // não passa do começo
-    }
-
-    #[test]
-    fn sugere_e_completa_pasta() {
-        let tmp = std::env::temp_dir().join(format!("devtator-sug-{}", std::process::id()));
-        for d in ["alpha", "beta", "albatroz/x", ".oculta"] {
-            fs::create_dir_all(tmp.join(d)).unwrap();
-        }
-        let t = tmp.display().to_string();
-
-        let mut input = TextInput::new(format!("{t}/al"));
-        let names: Vec<String> = suggestions(&input).into_iter().map(|s| s.0).collect();
-        assert_eq!(names, ["albatroz", "alpha"]); // ocultas ficam de fora
-        accept(&mut input, "alpha");
-        assert_eq!(input.text, format!("{t}/alpha/"));
-        assert_eq!(input.cursor, input.len());
-
-        // cursor no meio: troca só o trecho dele e mantém o resto
-        let mut input = TextInput::new(format!("{t}/b/resto"));
-        input.cursor = format!("{t}/b").chars().count();
-        accept(&mut input, "beta");
-        assert_eq!(input.text, format!("{t}/beta/resto"));
-        assert_eq!(input.cursor, format!("{t}/beta/").chars().count());
-
-        assert!(suggestions(&TextInput::new("sem-barra".into())).is_empty());
-        fs::remove_dir_all(&tmp).unwrap();
     }
 }
