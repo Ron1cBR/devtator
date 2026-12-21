@@ -1,0 +1,15 @@
+[package]
+name = "devtator"
+version = "0.1.0"
+edition = "2024"
+description = "Launcher de terminal para abrir projetos com um harness de IA"
+
+[dependencies]
+ratatui = "0.30.2"
+serde = { version = "1.0.230", features = ["derive"] }
+toml = "1.2.3"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
