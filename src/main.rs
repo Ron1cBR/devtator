@@ -46,6 +46,7 @@ fn expand_home(path: &str) -> PathBuf {
 /// Arquivo ausente = None (primeiro uso). Arquivo inválido = erro, para nunca sobrescrever o que você editou.
 fn load_config(path: &Path) -> io::Result<Option<Config>> {
     match fs::read_to_string(path) {
+        Ok(text) if text.trim().is_empty() => Ok(None), // arquivo vazio = primeiro uso
         Ok(text) => toml::from_str(&text).map(Some).map_err(|e| {
             io::Error::new(io::ErrorKind::InvalidData, format!("{}: {e}", path.display()))
         }),
