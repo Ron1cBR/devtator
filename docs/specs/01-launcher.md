@@ -31,7 +31,7 @@ Abre a lista das subpastas da pasta base.
 | Digitar | Filtra a lista (fuzzy: `cfl` encontra `confluenti`) |
 | `↑` `↓` | Move a seleção |
 | `→` ou `/` | Entra na pasta selecionada e limpa o filtro (`confl/api` + `Enter` abre `confluenti/api`) |
-| `←` ou Backspace com filtro vazio | Volta para a pasta de cima (não sobe acima da base) |
+| `←` ou Backspace com filtro vazio | Volta para a pasta de cima. Pode subir além da pasta base, até `/` |
 | `Enter` | Abre o harness na pasta selecionada. Numa pasta sem subpastas, abre a pasta atual |
 | `Esc` | Sai |
 
