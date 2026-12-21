@@ -1,45 +1,46 @@
 # UI do devtator
 
-Versão: **v2**
+Versão: **v3**
 
-Prévia das telas: `docs/ui/preview.html` (abra no navegador). Artifact: ainda sem link, porque a publicação precisa de login no claude.ai.
+Prévia das telas: `docs/ui/preview.html` (abra no navegador). A direção **A. Paleta** é a implementada. As direções B, C e D ficam na página como registro da escolha. Artifact: ainda sem link, porque a publicação precisa de login no claude.ai.
 
-## Identidade visual
+## Layout
 
-- Inspirada no btop: caixas com borda arredondada, título na borda entre `┐` e `┌`, número ¹²³ em cada caixa e atalhos como botões na borda de baixo.
-- Cor principal: ciano `#5fd7ff`, sobre fundo azul-ardósia `#11151a`.
-- Cada caixa tem a cor da sua função: busca (ciano), projetos (azul), prévia (roxo), configuração (ciano).
-- Todas as cores vêm do tema. Nenhuma tela usa cor fixa no código.
+- **Paleta**: uma caixa só, centralizada, com a busca em cima, uma divisória e a lista embaixo. Parece o quick-open (`Ctrl+P`) do VS Code.
+- Na borda de cima: o caminho atual à esquerda e o harness à direita (na cor de aviso se ele não estiver instalado).
+- Embaixo da caixa: uma linha de teclas e, quando preciso, uma linha de aviso.
+- Largura da caixa: ocupa terminais com menos de 64 colunas inteiros e fica entre 64 e 88 colunas nos largos.
+- Opções (`F2`): a mesma caixa, com as opções em duas seções (geral e aparência) e a ajuda da opção selecionada embaixo da divisória.
 
 ## Temas
 
-| Tema | Uso |
+Cada tema tem 9 cores: `bg`, `fg`, `muted`, `line`, `accent`, `select`, `ok`, `warn` e `error`.
+
+| Tema | Estilo |
 |---|---|
-| `devtator` | Padrão, terminal escuro |
-| `devtator-claro` | Terminal claro |
+| `devtator` | Padrão. Escuro, ciano frio |
+| `devtator-claro` | Claro, azul de editor |
+| `brasa` | Escuro quente, âmbar sobre marrom |
+| `floresta` | Escuro calmo, verde-água |
+| `papel` | Claro sépia, tinta cor de tijolo |
+| `meia-noite` | Escuro roxo, o mais próximo do btop |
 
 - Arquivos no repositório: `themes/*.toml`. O `.deb` instala em `/usr/share/devtator/themes/` e o binário embute os mesmos arquivos.
-- Tema próprio: copie um tema para `~/.config/devtator/themes/<nome>.toml`, mude as cores e escolha no `F2`. Cor que faltar usa a do `devtator`. Um tema seu com o nome de um tema do app substitui o original.
-
-## Telas
-
-| Tela | Quando abre |
-|---|---|
-| Busca | Uso normal |
-| Menu de opções | `F2` ou `Ctrl+G` na busca |
-| Assistente | Primeiro uso, `dev --config`, ou quando a pasta base não existe mais |
+- Tema próprio: copie um tema para `~/.config/devtator/themes/<nome>.toml`, mude as cores e escolha nas opções. Cor que faltar usa a do `devtator`.
 
 ## Princípios de usabilidade
 
-- Toda tecla útil aparece na tela, como botão na borda.
-- As mesmas teclas fazem a mesma coisa em todas as telas.
-- `Esc` nunca sai sem querer: primeiro limpa o filtro ou desfaz.
-- O menu de opções aplica tudo na hora. `Enter` salva, `Esc` desfaz.
-- Erro de tema ou de harness vira aviso na borda. O devtator não fecha por causa deles.
+- Pouca coisa na tela: uma caixa, uma linha de teclas.
+- Toda tecla útil aparece na linha de teclas.
+- Opções salvas a cada mudança. Não existe passo de salvar.
+- Primeiro uso é a tela de opções com os padrões, sem assistente de passos.
+- Sair sempre pede confirmação (`Esc` ou `Ctrl+C` duas vezes).
+- Erro de tema ou de harness vira aviso embaixo da caixa. O devtator não fecha por causa deles.
 
 ## Histórico
 
 | Versão | Mudança |
 |---|---|
-| v2 | Visual no estilo btop, temas próprios em arquivo, menu de opções (`F2`) com 9 opções, passo Tema no assistente, branch das subpastas na prévia |
+| v3 | Layout Paleta (uma caixa só), 6 temas com 9 cores, opções salvas a cada mudança, primeiro uso sem assistente, confirmação ao sair. Saíram a caixa de prévia e a opção `show_preview` |
+| v2 | Visual no estilo btop, temas próprios em arquivo, menu de opções (`F2`), passo Tema no assistente |
 | v1 | Configuração dentro da TUI em 3 passos, busca com lista e prévia, autocomplete de pasta com cursor |

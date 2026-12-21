@@ -1,291 +1,351 @@
-<title>devtator UI v2</title>
-<meta name="claude:search" content="Prévia das telas de um launcher de terminal no estilo btop: busca de pastas com lista e prévia, menu de opções com abas e assistente de primeiro uso. Caixas com borda arredondada, títulos entre colchetes de canto e atalhos como botões na borda. Um seletor troca entre o tema escuro e o claro.">
-<meta name="claude:viewport-fit-sides" content="cover">
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>devtator UI v3</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;700&display=swap">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
 <style>
-/* Layout: página escura neutra; cada tela é um terminal pintado com as cores de um tema do devtator. */
-/* Cores dos terminais = themes/devtator.toml e themes/devtator-claro.toml. Mudou lá, muda aqui. */
-:root {
-  color-scheme: dark;
-  --page: #0a0c0f;
-  --page-fg: #c4ccd4;
-  --page-muted: #7a858f;
-  --hairline: #1c232a;
-  --chip: #151b21;
-  --mono: "JetBrains Mono", ui-monospace, "DejaVu Sans Mono", monospace;
-  --sans: "IBM Plex Sans", system-ui, sans-serif;
-}
-.term {
-  --bg: #11151a; --fg: #c9d1d9; --title: #e6edf3; --accent: #5fd7ff; --muted: #7d8590;
-  --inactive: #30363d; --sel-bg: #1f2a33; --sel-fg: #ffffff;
-  --b-search: #5fd7ff; --b-list: #87afff; --b-preview: #af87ff; --b-config: #5fd7ff;
-  --ok: #87d787; --warn: #ffd75f; --error: #ff5f5f;
-}
-.wrap[data-t="claro"] .term {
-  --bg: #f6f8fa; --fg: #1f2328; --title: #0d1117; --accent: #0969da; --muted: #59636e;
-  --inactive: #d0d7de; --sel-bg: #dbe9f9; --sel-fg: #0d1117;
-  --b-search: #0969da; --b-list: #0550ae; --b-preview: #8250df; --b-config: #0969da;
-  --ok: #1a7f37; --warn: #9a6700; --error: #cf222e;
-}
-html { background: var(--page); }
-body {
-  background: var(--page); color: var(--page-fg); font: 15px/1.55 var(--sans);
-  padding-block: 32px 64px;
-  padding-left: max(16px, env(safe-area-inset-left, 0px));
-  padding-right: max(16px, env(safe-area-inset-right, 0px));
-}
-.wrap { max-width: 74rem; margin: 0 auto; display: grid; gap: 44px; }
-header { display: flex; flex-wrap: wrap; gap: 16px 32px; align-items: end; justify-content: space-between; }
-header > div { display: grid; gap: 6px; min-width: 0; }
-h1 { font: 700 1.6rem/1.2 var(--mono); margin: 0; color: #eef3f5; }
-h1 sup { color: #5fd7ff; font-size: .6em; }
-h2 { font: 700 1rem/1.3 var(--mono); margin: 0; color: #eef3f5; text-wrap: balance; }
-p { margin: 0; max-width: 65ch; }
-.lead { color: var(--page-muted); }
-.meta { font: 12px var(--mono); color: var(--page-muted); letter-spacing: .05em; text-transform: uppercase; }
-.switch { display: inline-flex; border: 1px solid var(--hairline); border-radius: 8px; padding: 3px; gap: 3px; background: var(--chip); }
-.switch button {
-  font: 13px var(--mono); color: var(--page-muted); background: transparent; border: 0; border-radius: 6px;
-  padding: 6px 12px; cursor: pointer;
-}
-.switch button[aria-pressed="true"] { background: #243039; color: #eef3f5; }
-.switch button:focus-visible { outline: 2px solid #5fd7ff; outline-offset: 1px; }
-section { display: grid; gap: 14px; }
-.cap { color: var(--page-muted); font-size: 14px; }
-.grid { display: grid; gap: 20px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 34rem), 1fr)); align-items: start; }
-figure { margin: 0; display: grid; gap: 8px; min-width: 0; }
-figcaption { font-size: 13px; color: var(--page-muted); }
-code { font: .9em var(--mono); }
-
-/* Terminal */
-.term { background: var(--bg); color: var(--fg); border: 1px solid var(--hairline); border-radius: 10px; font: 13px/1.45 var(--mono); overflow-x: auto; min-width: 0; }
-.screen { padding: 14px 12px; display: grid; gap: 14px; min-width: 34rem; }
-.screen.wide { min-width: 56rem; }
-.box { position: relative; border: 1px solid var(--bc); border-radius: 8px; padding: 12px 12px 12px; display: grid; gap: 1px; }
-.box.search { --bc: var(--b-search); }
-.box.list { --bc: var(--b-list); }
-.box.preview { --bc: var(--b-preview); }
-.box.config { --bc: var(--b-config); }
-.edge { position: absolute; display: flex; gap: 0; line-height: 1; white-space: pre; background: transparent; }
-.edge.tl { top: 0; left: 8px; transform: translateY(-50%); }
-.edge.tr { top: 0; right: 8px; transform: translateY(-50%); }
-.edge.bl { bottom: 0; left: 8px; transform: translateY(50%); }
-.tag { background: var(--bg); padding: 0 1px; }
-.tag::before { content: "┐"; color: var(--bc); }
-.tag::after { content: "┌"; color: var(--bc); }
-.line { white-space: pre; min-height: 1.45em; }
-.row { display: flex; justify-content: space-between; gap: 16px; white-space: pre; min-height: 1.45em; }
-.sel { background: var(--sel-bg); color: var(--sel-fg); }
-.ac { color: var(--accent); }
-.mu { color: var(--muted); }
-.ok { color: var(--ok); }
-.wa { color: var(--warn); }
-.er { color: var(--error); }
-.st { color: var(--title); font-weight: 700; }
-.hit { color: var(--accent); font-weight: 700; }
-.panes { display: grid; grid-template-columns: 2fr 3fr; gap: 0; align-items: stretch; }
-.opts { display: grid; grid-template-columns: minmax(0, 1fr) auto 15rem; gap: 0 10px; }
-.vbar { border-left: 1px solid var(--inactive); }
-.desc { white-space: normal; padding-top: 1.45em; }
-.input { border: 1px solid var(--accent); border-radius: 6px; padding: 3px 10px; margin: 3px 0; white-space: pre; }
-
-/* Cores */
-.swatches { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr)); }
-.sw { display: flex; gap: 10px; align-items: center; min-width: 0; }
-.chipc { width: 26px; height: 26px; border-radius: 6px; border: 1px solid var(--hairline); flex: none; }
-.sw div { display: grid; font-size: 13px; min-width: 0; }
-.sw code { color: var(--page-muted); font-size: 12px; }
-.tablewrap { overflow-x: auto; }
-table { border-collapse: collapse; width: 100%; font-size: 14px; }
-th, td { text-align: left; padding: 8px 12px 8px 0; border-bottom: 1px solid var(--hairline); vertical-align: top; }
-th { font: 12px var(--mono); color: var(--page-muted); letter-spacing: .05em; text-transform: uppercase; font-weight: 400; }
-td:first-child { font-family: var(--mono); color: #5fd7ff; white-space: nowrap; }
-@media (prefers-reduced-motion: no-preference) { .term { transition: background-color .2s; } }
+:root{--page:#ecebe8;--card:#f7f6f4;--ink:#24231f;--soft:#66635b;--rule:#d6d3cc}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1200px;margin:0 auto;padding:28px 16px 80px}
+h1{font-size:26px;margin:0 0 4px}
+h2{font-size:19px;margin:44px 0 10px;padding-top:14px;border-top:1px solid var(--rule)}
+h3{font-size:16px;margin:0 0 6px}
+p{margin:0 0 10px;max-width:74ch}
+.soft{color:var(--soft)}
+.bar{position:sticky;top:0;z-index:5;background:var(--page);padding:10px 0;border-bottom:1px solid var(--rule);display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:13px}
+.bar button,.th{font:inherit;font-size:13px;padding:4px 10px;border:1px solid var(--rule);background:var(--card);color:var(--ink);border-radius:6px;cursor:pointer}
+.bar button[aria-pressed=true]{border-color:var(--ink);font-weight:600}
+.dir{display:flex;gap:24px;flex-wrap:wrap;align-items:flex-start;margin:18px 0 30px}
+.dir .txt{flex:1 1 280px}
+.tag{display:inline-block;font-size:12px;padding:1px 8px;border-radius:10px;background:var(--ink);color:var(--page);margin-left:6px;vertical-align:2px}
+.grid{display:flex;flex-wrap:wrap;gap:28px;align-items:flex-start}
+figure{margin:0;max-width:100%}
+figcaption{font-size:13px;color:var(--soft);margin-top:6px;max-width:660px}
+/* janela do terminal: o cromo é do sistema, a grade é o terminal */
+.win{display:inline-block;max-width:100%;overflow-x:auto;border:1px solid #00000033;border-radius:8px;background:#2a2a2a;vertical-align:top}
+.win .tb{font:12px system-ui,sans-serif;color:#b8b8b8;padding:4px 10px;white-space:nowrap}
+pre.t{margin:0;padding:6px 8px;background:var(--bg);color:var(--fg);font:13px/1.22 "JetBrains Mono",ui-monospace,"DejaVu Sans Mono","Cascadia Mono",Menlo,Consolas,monospace;white-space:pre}
+.f{color:var(--fg)}.b{color:var(--fg);font-weight:700}.m{color:var(--muted)}.l{color:var(--line)}
+.a{color:var(--accent)}.A{color:var(--accent);font-weight:700}
+.o{color:var(--ok)}.w{color:var(--warn)}.e{color:var(--error)}
+.s{background:var(--select)}.cur{background:var(--fg)}
+/* temas */
+.themes{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
+.th{display:block;text-align:left;padding:12px;border-radius:8px;width:100%}
+.th[aria-pressed=true]{outline:2px solid var(--ink)}
+.sw{display:grid;grid-template-columns:18px 1fr auto;gap:2px 8px;align-items:center;font-size:12px;margin-top:8px}
+.sw i{width:16px;height:16px;border-radius:3px;border:1px solid #0003}
+.sw code{font-size:11px;color:var(--soft)}
+pre.toml{background:var(--card);border:1px solid var(--rule);border-radius:6px;padding:10px 12px;font:12.5px/1.5 ui-monospace,Menlo,Consolas,monospace;overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px;background:var(--card)}
+th,td{border:1px solid var(--rule);padding:6px 10px;text-align:left;vertical-align:top}
+th{background:var(--page)}
+.wrap{overflow-x:auto}
 </style>
+</head>
+<body>
+<main>
+<h1>devtator: propostas de layout</h1>
+<p class="soft">Quatro direções para a tela de busca, mais os detalhes da recomendada. Tudo é grade de caracteres, com bordas e símbolos que um terminal desenha e que o ratatui implementa. Troque o tema na barra abaixo: todas as telas mudam de cor juntas.</p>
 
-<div class="wrap" id="wrap" data-t="escuro">
-  <header>
-    <div>
-      <div class="meta">UI v2 · prévia das telas</div>
-      <h1>devtator<sup>v2</sup></h1>
-      <p class="lead">Visual inspirado no btop, com identidade própria. As pastas são exemplos. A fonte e o espaçamento do navegador são aproximados.</p>
-    </div>
-    <div class="switch" role="group" aria-label="Tema">
-      <button type="button" id="t-escuro" data-t="escuro" aria-pressed="true">devtator</button>
-      <button type="button" id="t-claro" data-t="claro" aria-pressed="false">devtator-claro</button>
-    </div>
-  </header>
+<div class="bar" id="bar"><span class="soft">Tema:</span></div>
 
-  <section>
-    <h2>Busca</h2>
-    <p class="cap">Três caixas numeradas, cada uma com a cor da sua função. As teclas ficam como botões na borda de baixo da busca. A prévia mostra a branch de cada subpasta.</p>
-    <figure>
-      <div class="term"><div class="screen wide">
-        <div class="box search">
-          <span class="edge tl"><span class="mu" style="color:var(--bc)">─</span><span class="tag"><span class="ac">¹</span><span class="st">busca</span></span></span>
-          <span class="edge tr"><span class="tag"><span class="mu">claude · skip</span></span><span style="color:var(--bc)">─</span></span>
-          <div class="row"><span><span class="ac">❯ </span>loj<span class="ac">▏</span></span><span class="mu">2 / 12</span></div>
-          <span class="edge bl"><span style="color:var(--bc)">─</span><span class="tag"><span class="ac">↵</span> <span class="mu">abrir</span></span><span class="tag"><span class="ac">→</span> <span class="mu">entrar</span></span><span class="tag"><span class="ac">←</span> <span class="mu">voltar</span></span><span class="tag"><span class="ac">F2</span> <span class="mu">opções</span></span><span class="tag"><span class="ac">esc</span> <span class="mu">limpar</span></span></span>
-        </div>
-        <div class="panes">
-          <div class="box list">
-            <span class="edge tl"><span style="color:var(--bc)">─</span><span class="tag"><span class="ac">²</span><span class="st">projetos</span></span><span class="tag"><span class="mu">/var/www</span></span></span>
-            <div class="row sel"><span><span class="ac">▌</span><span class="hit">loj</span>a</span><span><span class="ac">★</span>  <span class="mu">main</span></span></div>
-            <div class="row"><span> <span class="hit">loj</span>a-antiga</span><span class="mu">dev</span></div>
-            <div class="line"> </div><div class="line"> </div><div class="line"> </div><div class="line"> </div>
-          </div>
-          <div class="box preview">
-            <span class="edge tl"><span style="color:var(--bc)">─</span><span class="tag"><span class="ac">³</span><span class="st">prévia</span></span><span class="tag"><span class="mu">loja</span></span></span>
-            <div class="row"><span>api</span><span class="mu">develop</span></div>
-            <div class="row"><span>app</span><span class="mu">feat/carrinho</span></div>
-            <div class="row"><span>docs</span><span></span></div>
-            <div class="row"><span>infra</span><span class="mu">main</span></div>
-            <div class="line"> </div>
-            <div class="line mu">4 pastas · git main</div>
-          </div>
-        </div>
-      </div></div>
-      <figcaption>Filtro "loj". As letras que casaram ficam em destaque, ★ marca as recentes. Com filtro, Esc só limpa; com o filtro vazio, sai.</figcaption>
-    </figure>
-  </section>
+<h2>1. Direções para a tela de busca</h2>
+<p>Todas no mesmo estado: acabou de abrir em <code>/var/www</code>, sem filtro, 17 pastas, 3 recentes no topo.</p>
 
-  <section>
-    <h2>Menu de opções (F2)</h2>
-    <p class="cap">Mesmo formato do menu de opções do btop: abas, lista, descrição ao lado e ◂ valor ▸. Tudo é aplicado na hora. Enter salva, Esc desfaz.</p>
-    <div class="grid">
-      <figure>
-        <div class="term"><div class="screen">
-          <div class="box config">
-            <span class="edge tl"><span style="color:var(--bc)">─</span><span class="tag"><span class="st">devtator</span></span><span class="tag"><span class="mu">¹geral</span></span><span class="tag"><span class="ac">²</span><span class="st">visual</span></span></span>
-            <span class="edge tr"><span class="tag"><span class="mu">opções</span></span><span style="color:var(--bc)">─</span></span>
-            <div class="opts">
-              <div>
-                <div class="line"> </div>
-                <div class="row sel"><span><span class="ac">▌</span>theme               <span class="ac">◂ </span><span class="st">devtator</span><span class="ac"> ▸</span></span><span></span></div>
-                <div class="line"> <span class="mu">theme_background    </span>ligado</div>
-                <div class="line"> <span class="mu">rounded_corners     </span>ligado</div>
-                <div class="line"> <span class="mu">show_preview        </span>ligado</div>
-                <div class="line"> <span class="mu">show_git_branch     </span>ligado</div>
-                <div class="line"> </div>
-              </div>
-              <div class="vbar"></div>
-              <div class="desc">Tema das cores.<br>Crie o seu copiando um tema de <span class="mu">/usr/share/devtator/themes</span> para <span class="mu">~/.config/devtator/themes</span>.</div>
-            </div>
-            <span class="edge bl"><span style="color:var(--bc)">─</span><span class="tag"><span class="ac">↑↓</span> <span class="mu">opção</span></span><span class="tag"><span class="ac">←→</span> <span class="mu">valor</span></span><span class="tag"><span class="ac">tab</span> <span class="mu">aba</span></span><span class="tag"><span class="ac">↵</span> <span class="mu">salvar</span></span><span class="tag"><span class="ac">esc</span> <span class="mu">cancelar</span></span></span>
-          </div>
-        </div></div>
-        <figcaption>Aba visual. A descrição da direita é o mesmo texto do comentário no config.toml.</figcaption>
-      </figure>
+<div class="dir"><div id="dA"></div><div class="txt">
+  <h3>A. Paleta <span class="tag">recomendada</span></h3>
+  <p>Uma caixa só, no alto e no centro, como o quick-open (Ctrl+P) do VS Code. Do btop vem a borda arredondada com o caminho atual embutido no título e o harness no canto direito.</p>
+  <p>Só existe um campo e uma lista, então nunca há dúvida sobre onde está o foco. As teclas ficam numa linha de texto embaixo da caixa, sem botões.</p>
+</div></div>
 
-      <figure>
-        <div class="term"><div class="screen">
-          <div class="box config">
-            <span class="edge tl"><span style="color:var(--bc)">─</span><span class="tag"><span class="st">devtator</span></span><span class="tag"><span class="ac">¹</span><span class="st">geral</span></span><span class="tag"><span class="mu">²visual</span></span></span>
-            <span class="edge tr"><span class="tag"><span class="mu">opções</span></span><span style="color:var(--bc)">─</span></span>
-            <div class="opts">
-              <div>
-                <div class="line"> </div>
-                <div class="row sel"><span><span class="ac">▌</span>base_dir            <span class="st">/var/www</span></span><span></span></div>
-                <div class="line"> <span class="mu">harness             </span>Claude Code</div>
-                <div class="line"> <span class="mu">max_recents         </span>20</div>
-                <div class="line"> <span class="mu">show_hidden         </span>desligado</div>
-                <div class="line"><span class="mu">editar </span><span class="st">base_dir</span></div>
-                <div class="input">/var/w<span class="ac">▏</span></div>
-                <div class="row sel"><span><span class="ac">▌ </span><span class="hit">w</span>ww<span class="mu">/</span></span><span></span></div>
-                <div class="line">  back<span class="hit">w</span>ard<span class="mu">/</span></div>
-                <div class="line er">✗ pasta não existe</div>
-              </div>
-              <div class="vbar"></div>
-              <div class="desc">Pasta onde a busca começa.<br>O ← sobe além dela, até a raiz /.</div>
-            </div>
-            <span class="edge bl"><span style="color:var(--bc)">─</span><span class="tag"><span class="ac">↵</span> <span class="mu">confirmar</span></span><span class="tag"><span class="ac">tab</span> <span class="mu">completar</span></span><span class="tag"><span class="ac">↑↓</span> <span class="mu">sugestão</span></span><span class="tag"><span class="ac">esc</span> <span class="mu">cancelar</span></span></span>
-          </div>
-        </div></div>
-        <figcaption>Aba geral, editando a pasta base. O campo tem cursor de verdade e as sugestões de pasta.</figcaption>
-      </figure>
-    </div>
-  </section>
+<div class="dir"><div id="dB"></div><div class="txt">
+  <h3>B. Lista limpa</h3>
+  <p>Sem caixa: caminho e busca na primeira linha, a lista, e uma linha de status no rodapé, como um vim ou btop sem bordas e a lista enxuta de sessões do Orca.</p>
+  <p>É a mais densa e a mais calma. Em troca, parece mais um comando do que um app, e a cor tem menos onde aparecer.</p>
+</div></div>
 
-  <section>
-    <h2>Primeiro uso</h2>
-    <p class="cap">O assistente só aparece na primeira vez. Os passos ficam como botões na borda de cima. No passo do tema, ←→ troca e a tela muda de cor na hora.</p>
-    <figure>
-      <div class="term"><div class="screen">
-        <div class="box config">
-          <span class="edge tl"><span style="color:var(--bc)">─</span><span class="tag"><span class="st">devtator</span></span><span class="tag"><span class="ok">✓pasta</span></span><span class="tag"><span class="ok">✓harness</span></span><span class="tag"><span class="ac">●tema</span></span><span class="tag"><span class="mu">○revisar</span></span></span>
-          <span class="edge tr"><span class="tag"><span class="mu">3/4</span></span><span style="color:var(--bc)">─</span></span>
-          <div class="line"> </div>
-          <div class="line st">Qual tema usar?</div>
-          <div class="line"> </div>
-          <div class="row"><span>   <span class="ac">◂  </span><span class="st" id="tema-nome">devtator</span><span class="ac">  ▸</span></span><span class="mu" id="tema-n">1 de 2</span></div>
-          <div class="line"> </div>
-          <div class="box list" style="max-width:24rem">
-            <span class="edge tl"><span style="color:var(--bc)">─</span><span class="tag"><span class="ac">²</span><span class="st">projetos</span></span></span>
-            <div class="row sel"><span><span class="ac">▌</span>loja</span><span><span class="ac">★</span>  <span class="mu">main</span></span></div>
-            <div class="row"><span> notas</span><span class="mu">develop</span></div>
-          </div>
-          <div class="line"><span class="ok">✓ ok</span>    <span class="wa">● aviso</span>    <span class="er">✗ erro</span></div>
-          <div class="line"> </div>
-          <div class="line mu">seus temas: ~/.config/devtator/themes</div>
-          <span class="edge bl"><span style="color:var(--bc)">─</span><span class="tag"><span class="ac">↵</span> <span class="mu">escolher</span></span><span class="tag"><span class="ac">←→</span> <span class="mu">trocar</span></span><span class="tag"><span class="ac">esc</span> <span class="mu">voltar</span></span></span>
-        </div>
-      </div></div>
-      <figcaption>Passo 3 de 4. Os temas que você criar também aparecem nesta lista.</figcaption>
-    </figure>
-  </section>
+<div class="dir"><div id="dC"></div><div class="txt">
+  <h3>C. Dois painéis</h3>
+  <p>Um traço vertical, como a divisão do Terminator, separa a lista do detalhe da pasta selecionada: branch, quando abriu, estado do git e subpastas.</p>
+  <p>Ajuda a decidir antes de entrar na pasta, mas é a direção com mais coisa na tela. Em 60 colunas o painel da direita precisa sumir.</p>
+</div></div>
 
-  <section>
-    <h2>Cores do tema</h2>
-    <p class="cap">Todas no arquivo do tema. Nenhuma tela usa cor fixa. Cor que faltar num tema seu usa a do <code>devtator</code>.</p>
-    <div class="term" style="padding:14px"><div class="swatches">
-      <div class="sw"><span class="chipc" style="background:var(--bg)"></span><div>bg<code>fundo</code></div></div>
-      <div class="sw"><span class="chipc" style="background:var(--fg)"></span><div>fg<code>texto</code></div></div>
-      <div class="sw"><span class="chipc" style="background:var(--accent)"></span><div>accent<code>teclas, busca, seleção</code></div></div>
-      <div class="sw"><span class="chipc" style="background:var(--muted)"></span><div>muted<code>branch, descrições</code></div></div>
-      <div class="sw"><span class="chipc" style="background:var(--sel-bg)"></span><div>selected_bg<code>linha selecionada</code></div></div>
-      <div class="sw"><span class="chipc" style="background:var(--b-list)"></span><div>box_list<code>borda da lista</code></div></div>
-      <div class="sw"><span class="chipc" style="background:var(--b-preview)"></span><div>box_preview<code>borda da prévia</code></div></div>
-      <div class="sw"><span class="chipc" style="background:var(--ok)"></span><div>ok<code>✓</code></div></div>
-      <div class="sw"><span class="chipc" style="background:var(--warn)"></span><div>warn<code>aviso</code></div></div>
-      <div class="sw"><span class="chipc" style="background:var(--error)"></span><div>error<code>✗</code></div></div>
-    </div></div>
-  </section>
+<div class="dir"><div id="dD"></div><div class="txt">
+  <h3>D. Na linha</h3>
+  <p>Não toma a tela: desenha 8 linhas logo abaixo do <code>dev</code> que você digitou e some quando o harness abre (no ratatui, <code>Viewport::Inline</code>). O histórico do shell continua visível acima.</p>
+  <p>Parece parte do shell, com o jeito de quick-open do VS Code. Com poucas linhas, mostra pouco da lista de uma vez.</p>
+</div></div>
 
-  <section>
-    <h2>Teclas</h2>
-    <div class="tablewrap">
-      <table>
-        <thead><tr><th>Tecla</th><th>Busca</th><th>Opções (F2)</th></tr></thead>
-        <tbody>
-          <tr><td>Enter</td><td>Abre o harness na pasta</td><td>Salva. Em texto, edita</td></tr>
-          <tr><td>→ ou /</td><td>Entra na pasta</td><td>Próximo valor</td></tr>
-          <tr><td>←</td><td>Volta uma pasta, até /</td><td>Valor anterior</td></tr>
-          <tr><td>↑ ↓</td><td>Move a seleção</td><td>Escolhe a opção</td></tr>
-          <tr><td>Tab, 1 2</td><td></td><td>Troca de aba</td></tr>
-          <tr><td>Esc</td><td>Limpa o filtro. Vazio, sai</td><td>Desfaz e volta</td></tr>
-          <tr><td>F2 ou Ctrl+G</td><td>Abre as opções</td><td></td></tr>
-          <tr><td>Ctrl+C</td><td>Sai</td><td>Sai sem salvar</td></tr>
-        </tbody>
-      </table>
-    </div>
-  </section>
+<h2>2. Direção A em detalhe</h2>
+<div class="grid">
+  <figure><div id="rFilter"></div><figcaption><b>Filtrando.</b> Digitou <code>lo</code>: as letras que casaram ficam em destaque, o contador mostra 4 / 17 e as recentes continuam no topo.</figcaption></figure>
+  <figure><div id="rEmpty"></div><figcaption><b>Pasta sem subpastas.</b> Entrou em <code>notas</code> com →. A lista diz o que fazer: Enter abre ali mesmo, ← volta.</figcaption></figure>
+  <figure><div id="rNone"></div><figcaption><b>Nada encontrado.</b> O filtro não casou com nada. A mensagem diz como sair do estado.</figcaption></figure>
 </div>
+
+<h3 style="margin-top:28px">Opções (F2) e primeiro uso</h3>
+<p>Mesma caixa, mesma linguagem. Cada mudança é salva na hora, e o canto da borda confirma com "salvo". Não há passo de salvar nem assistente: o primeiro uso é esta tela com os padrões preenchidos e uma frase de abertura. As opções visuais são de cor (tema e fundo), mais uma só de forma (cantos).</p>
+<div class="grid">
+  <figure><div id="rOpts"></div><figcaption><b>Opções.</b> ←→ troca o valor e aplica na hora (o tema recolore a tela enquanto você troca). A ajuda embaixo é a descrição da opção selecionada, o mesmo texto do <code>config.toml</code>.</figcaption></figure>
+  <figure><div id="rFirst"></div><figcaption><b>Primeiro uso.</b> A mesma tela, com o foco na pasta base e o harness encontrado no PATH já escolhido. Esc começa a usar.</figcaption></figure>
+</div>
+
+<h3 style="margin-top:28px">Terminal estreito e largo</h3>
+<p>A caixa tem largura máxima e fica centrada. Em 60 colunas ela ocupa a largura toda, some a coluna "quando" e a linha de teclas encurta. Em 120+ colunas ela não estica: sobra margem, como no VS Code. O exemplo largo mostra também um aviso.</p>
+<div class="grid">
+  <figure><div id="rNarrow"></div><figcaption><b>60 colunas.</b></figcaption></figure>
+  <figure><div id="rWide"></div><figcaption><b>128 colunas</b>, com o harness <code>codex</code> ausente: o nome fica na cor de aviso e uma linha explica o que fazer.</figcaption></figure>
+</div>
+
+<h2>3. Temas</h2>
+<p>Nove papéis de cor, iguais em todos os temas. Clique num tema para aplicar. O arquivo TOML do tema ativo aparece embaixo, no formato que a pessoa edita à mão.</p>
+<div class="themes" id="themes"></div>
+<pre class="toml" id="toml"></pre>
+
+<h2>4. Comparação</h2>
+<div class="wrap"><table>
+<tr><th>Direção</th><th>Clareza à primeira vista</th><th>Densidade de informação</th><th>Familiaridade</th><th>Em 60 colunas</th></tr>
+<tr><td><b>A. Paleta</b></td><td>Alta: um quadro, um campo, um foco</td><td>Média: 10 a 14 pastas visíveis</td><td>Alta: Ctrl+P do VS Code, borda do btop</td><td>Boa: a caixa ocupa a largura</td></tr>
+<tr><td><b>B. Lista limpa</b></td><td>Alta, mas o campo de busca se confunde com o resto</td><td>Alta: a tela inteira é lista</td><td>Média: barra de status de vim/btop</td><td>Ótima</td></tr>
+<tr><td><b>C. Dois painéis</b></td><td>Média: dois lugares para olhar</td><td>Alta, porém espalhada</td><td>Média: painéis do Terminator</td><td>Ruim: o painel da direita some</td></tr>
+<tr><td><b>D. Na linha</b></td><td>Alta</td><td>Baixa: 6 pastas por vez</td><td>Alta para quem vive no shell</td><td>Ótima</td></tr>
+</table></div>
+<p style="margin-top:14px"><b>Recomendo A, Paleta.</b> É a única em que o foco é óbvio sem ler nada: um quadro com o campo no topo e a lista embaixo, que é exatamente o que a tela faz. Mantém a beleza do btop onde ela custa pouco (borda arredondada, título na borda, cor) e troca as três caixas e os botões por uma caixa e uma linha de teclas. Quem usa VS Code já sabe usar. Ela também se adapta com uma regra só, a largura máxima da caixa, de 60 a 120+ colunas. B fica em segundo lugar, se a prioridade for densidade.</p>
+<p class="soft">Notas para o ratatui: a caixa é um <code>Block</code> com <code>BorderType::Rounded</code>, título à esquerda e outro alinhado à direita. A divisória <code>├─┤</code> é escrita no buffer sobre a borda. O cursor é o do terminal (<code>set_cursor_position</code>). A barra <code>▌</code> e o fundo da seleção são estilo da linha.</p>
+</main>
+
 <script>
-(function () {
-  var names = { escuro: ["devtator", "1 de 2"], claro: ["devtator-claro", "2 de 2"] };
-  function set(t) {
-    document.getElementById("wrap").dataset.t = t;
-    document.querySelectorAll(".switch button").forEach(function (b) {
-      b.setAttribute("aria-pressed", String(b.dataset.t === t));
-    });
-    document.getElementById("tema-nome").textContent = names[t][0];
-    document.getElementById("tema-n").textContent = names[t][1];
-    try { localStorage.setItem("devtator-tema", t); } catch (e) {}
+// Temas: nove papéis, os mesmos nomes do TOML.
+const ROLES = [
+  ['bg', 'fundo'],
+  ['fg', 'texto'],
+  ['muted', 'texto secundário: branch, contador, teclas'],
+  ['line', 'bordas e divisórias'],
+  ['accent', 'letras que casaram, seleção, cursor de busca'],
+  ['select', 'fundo da linha selecionada'],
+  ['ok', 'sucesso: salvo, encontrado'],
+  ['warn', 'aviso: harness ausente'],
+  ['error', 'erro: tema inválido']
+];
+const T = {
+  'devtator':      {d:'Escuro, ciano frio. A identidade atual.', bg:'#11151a',fg:'#c9d1d9',muted:'#7d8590',line:'#2f4a5a',accent:'#5fd7ff',select:'#1f2a33',ok:'#87d787',warn:'#ffd75f',error:'#ff5f5f'},
+  'devtator-claro':{d:'Claro, azul de editor.', bg:'#f6f8fa',fg:'#1f2328',muted:'#59636e',line:'#b6c6d6',accent:'#0969da',select:'#dbe9f9',ok:'#1a7f37',warn:'#9a6700',error:'#cf222e'},
+  'brasa':         {d:'Escuro quente, âmbar sobre marrom.', bg:'#1a1512',fg:'#e8dccb',muted:'#9a8a77',line:'#5a4232',accent:'#ff9e4a',select:'#33261c',ok:'#a6c46a',warn:'#f2c14e',error:'#ef5f4f'},
+  'floresta':      {d:'Escuro calmo, verde-água.', bg:'#0f1714',fg:'#cfe0d6',muted:'#7d9a8b',line:'#2d5244',accent:'#5fe3c0',select:'#183329',ok:'#b5d86a',warn:'#e6c35c',error:'#f07178'},
+  'papel':         {d:'Claro sépia, tinta cor de tijolo.', bg:'#f4efe4',fg:'#2b2620',muted:'#6b604f',line:'#cbbd9f',accent:'#b4451f',select:'#e6d9bf',ok:'#4f7a28',warn:'#8a6100',error:'#b3261e'},
+  'meia-noite':    {d:'Escuro roxo, o mais próximo do btop.', bg:'#14121f',fg:'#d6d3f0',muted:'#8d88ad',line:'#4a3f72',accent:'#c792ff',select:'#2a2440',ok:'#8ee6a0',warn:'#ffcb6b',error:'#ff6e8a'}
+};
+
+// Grade: uma linha é uma lista de trechos {t: texto, c: classe de cor}.
+const S = (t, c = 'f') => ({t: String(t), c});
+const sp = n => S(' '.repeat(Math.max(0, n)), '');
+const len = segs => segs.reduce((n, s) => n + [...s.t].length, 0);
+const pad = (s, n) => { const c = [...s]; return c.length > n ? c.slice(0, n - 1).join('') + '…' : s + ' '.repeat(n - c.length); };
+function fit(segs, w) { // corta com … ou completa com espaços até w colunas
+  const out = []; let n = 0;
+  for (const s of segs) {
+    const ch = [...s.t];
+    if (n + ch.length > w) { const k = w - n; if (k > 0) out.push(S(ch.slice(0, k - 1).join('') + '…', s.c)); n = w; break; }
+    out.push(s); n += ch.length;
   }
-  document.querySelectorAll(".switch button").forEach(function (b) {
-    b.addEventListener("click", function () { set(b.dataset.t); });
+  if (n < w) out.push(sp(w - n));
+  return out;
+}
+const lr = (L, R, w) => fit(L, w - len(R)).concat(R);
+const selify = segs => segs.map(s => S(s.t, (s.c + ' s').trim()));
+function fz(name, q) { // fuzzy simples: letras em ordem
+  if (!q) return [];
+  const idx = []; let j = 0;
+  for (let i = 0; i < name.length && j < q.length; i++) if (name[i] === q[j]) { idx.push(i); j++; }
+  return j === q.length ? idx : null;
+}
+const mark = (name, q, base) => { const idx = fz(name, q) || []; return [...name].map((c, i) => S(c, idx.includes(i) ? 'A' : base)); };
+function keys(list) {
+  const o = [];
+  list.forEach(([k, v], i) => { if (i) o.push(sp(2)); o.push(S(k, 'f'), S(' ' + v, 'm')); });
+  return o;
+}
+function box(w, {title, right, rows, foot}) {
+  const top = [S('╭─ ', 'l'), ...title, S(' ', 'l')];
+  const R = right ? [S(' ', 'l'), ...right, S(' ─╮', 'l')] : [S('─╮', 'l')];
+  const out = [top.concat(S('─'.repeat(w - len(top) - len(R)), 'l'), R)];
+  for (const r of rows) {
+    if (r === '-') { out.push([S('├' + '─'.repeat(w - 2) + '┤', 'l')]); continue; }
+    const row = Array.isArray(r) ? {segs: r} : r;
+    let inner = [S(row.sel ? '▌' : ' ', 'a'), ...fit(row.segs, w - 4), sp(1)];
+    if (row.sel) inner = selify(inner);
+    out.push([S('│', 'l'), ...inner, S('│', 'l')]);
+  }
+  const F = foot ? [S(' ', 'l'), ...foot, S(' ─╯', 'l')] : [S('─╯', 'l')];
+  out.push([S('╰' + '─'.repeat(w - 1 - len(F)), 'l'), ...F]);
+  return out;
+}
+const esc = s => s.replace(/[&<>]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;'}[c]));
+function term(id, cols, rows, blocks) {
+  const g = Array.from({length: rows}, () => fit([], cols));
+  for (const b of blocks) b.lines.forEach((l, i) => { if (b.y + i < rows) g[b.y + i] = fit([sp(b.x), ...l], cols); });
+  const html = g.map(l => l.map(s => s.c ? `<span class="${s.c}">${esc(s.t)}</span>` : esc(s.t)).join('')).join('\n');
+  document.getElementById(id).innerHTML = `<div class="win"><div class="tb">dev — ${cols}×${rows}</div><pre class="t">${html}</pre></div>`;
+}
+
+// Dados de exemplo: 3 recentes no topo, depois em ordem alfabética.
+const DIRS = [
+  {n:'loja',b:'main',r:'hoje'}, {n:'api-pagamentos',b:'feat/login',r:'ontem'}, {n:'notas',b:'main',r:'3 dias'},
+  {n:'app-mobile',b:'develop'}, {n:'blog',b:'main'}, {n:'docs-internas'}, {n:'dotfiles',b:'main'}, {n:'infra',b:'main'},
+  {n:'landing',b:'develop'}, {n:'painel-admin',b:'feat/relatorios'}, {n:'portfolio',b:'develop'}, {n:'scripts'},
+  {n:'site-evento',b:'main'}, {n:'testes-carga',b:'main'}, {n:'utilitarios'}, {n:'vitrine',b:'feat/login'}, {n:'wiki-pessoal'}
+];
+const K_MAIN = [['enter','abrir'],['→','entrar'],['←','voltar'],['esc','limpar'],['f2','opções']];
+const prompt = (q, right, w) => lr([S('› ', 'A'), S(q, 'b'), S(' ', 'cur'), ...(q ? [] : [S(' digite para filtrar', 'm')])], right, w);
+const dirRow = (d, q, w, sel, bw, time) => {
+  const R = [S(pad(d.b || '', bw), 'm')]; if (time) R.push(S(pad(d.r || '', 7), 'm'));
+  return {segs: lr(mark(d.n, q, sel ? 'b' : 'f'), R, w), sel};
+};
+
+// Direção A: paleta
+function palette(id, o = {}) {
+  const cols = o.cols || 80, rows = o.rows || 20, w = o.w || 64, cw = w - 4, max = o.max || 12;
+  const q = o.q || '', bw = o.bw || 16, time = o.time !== false;
+  const list = DIRS.filter(d => fz(d.n, q));
+  let body = o.body || list.slice(0, max).map((d, i) => dirRow(d, q, cw, i === 0, bw, time));
+  while (body.length < max) body = body.concat([[]]);
+  const counter = o.counter || [S(`${list.length} / ${DIRS.length}`, 'm')];
+  const lines = box(w, {title: [S(o.path || '/var/www', 'b')], right: o.harness || [S('claude', 'a')], rows: [prompt(q, counter, cw), '-', ...body]});
+  const x = o.x ?? Math.floor((cols - w) / 2), y = o.y ?? 1;
+  const blocks = [{x, y, lines}, {x: x + 2, y: y + lines.length, lines: [keys(o.keys || K_MAIN)]}];
+  if (o.note) blocks.push({x: x + 2, y: y + lines.length + 1, lines: [o.note]});
+  term(id, cols, rows, blocks);
+}
+
+// Direção B: lista sem bordas
+function dirB() {
+  const c = 80, L = [];
+  L.push(lr([S(' /var/www', 'b'), S('  › ', 'A'), S(' ', 'cur'), S(' digite para filtrar', 'm')], [S('claude ', 'a')], c));
+  L.push([]);
+  DIRS.slice(0, 15).forEach((d, i) => {
+    const sel = i === 0;
+    const r = lr([S(sel ? '▌' : ' ', 'a'), sp(1), ...mark(d.n, '', sel ? 'b' : 'f')], [S(pad(d.b || '', 18), 'm'), S(pad(d.r || '', 8), 'm')], c);
+    L.push(sel ? selify(r) : r);
   });
-  try { var saved = localStorage.getItem("devtator-tema"); if (names[saved]) set(saved); } catch (e) {}
-})();
+  L.push([S('─'.repeat(c), 'l')]);
+  L.push([S(' 17 / 17', 'a'), sp(4), ...keys(K_MAIN)]);
+  term('dB', c, 20, [{x: 0, y: 0, lines: L}]);
+}
+
+// Direção C: dois painéis
+function dirC() {
+  const c = 80, lw = 34, L = [];
+  L.push(lr([S(' /var/www', 'b'), S('  › ', 'A'), S(' ', 'cur'), S(' digite para filtrar', 'm')], [S('claude ', 'a')], c));
+  L.push([S('─'.repeat(lw) + '┬' + '─'.repeat(c - lw - 1), 'l')]);
+  const det = [
+    [S('loja', 'b')], [],
+    [S('branch    ', 'm'), S('main')], [S('aberto    ', 'm'), S('hoje, 09:12')], [S('git       ', 'm'), S('2 arquivos alterados', 'w')],
+    [], [S('subpastas', 'm')], [S('src')], [S('public')], [S('testes')], [S('docs')]
+  ];
+  for (let i = 0; i < 15; i++) {
+    const d = DIRS[i], sel = i === 0;
+    let left = lr([S(sel ? '▌' : ' ', 'a'), sp(1), ...mark(d.n, '', sel ? 'b' : 'f')], [S(pad(d.b || '', 13), 'm')], lw);
+    if (sel) left = selify(left);
+    L.push([...left, S('│', 'l'), sp(2), ...(det[i] || [])]);
+  }
+  L.push([S('─'.repeat(lw) + '┴' + '─'.repeat(c - lw - 1), 'l')]);
+  L.push([sp(1), S('17 / 17', 'a'), sp(4), ...keys(K_MAIN)]);
+  term('dC', c, 20, [{x: 0, y: 0, lines: L}]);
+}
+
+// Direção D: em linha, embaixo do shell
+function dirD() {
+  const c = 80, sh = [
+    [S('~ $ ', 'm'), S('cd /var/www/blog && git pull')], [S('Already up to date.')],
+    [S('~ $ ', 'm'), S('npm run build')], [S('build pronto em 2,1 s', 'm')],
+    [S('~ $ ', 'm'), S('dev')]
+  ];
+  const W = [prompt('', [S('17 / 17   /var/www   ', 'm'), S('claude', 'a')], c)];
+  DIRS.slice(0, 6).forEach((d, i) => {
+    const sel = i === 0;
+    const r = lr([S(sel ? '▌' : ' ', 'a'), sp(1), ...mark(d.n, '', sel ? 'b' : 'f')], [S(pad(d.b || '', 18), 'm'), S(pad(d.r || '', 8), 'm')], c);
+    W.push(sel ? selify(r) : r);
+  });
+  W.push([sp(2), ...keys(K_MAIN)]);
+  term('dD', c, 20, [{x: 0, y: 6, lines: sh}, {x: 0, y: 12, lines: W}]);
+}
+
+// Opções (F2) e primeiro uso: mesma tela
+function options(id, first) {
+  const w = 64, cw = w - 4;
+  const cyc = v => [S('‹ ', 'm'), S(v, 'b'), S(' ›', 'm')];
+  const items = [
+    ['geral'],
+    ['pasta base', [S('/var/www', 'b')]],
+    ['harness', [...cyc('Claude Code'), ...(first ? [S('  encontrado', 'o')] : [])]],
+    ['comando', [S('claude', 'm')]],
+    ['recentes no topo', cyc('3')],
+    ['pastas ocultas', [S('não', 'm')]],
+    ['branch do git', [S('sim', 'b')]],
+    ['aparência'],
+    ['tema', cyc('devtator')],
+    ['fundo', cyc('do tema')],
+    ['cantos', cyc('arredondados')]
+  ];
+  const selName = first ? 'pasta base' : 'tema';
+  const rows = [];
+  if (first) rows.push([S('Estes são os padrões. Mude o que quiser.')], [S('Cada mudança é salva na hora.', 'm')], []);
+  for (const [k, v] of items) {
+    if (!v) { if (k === 'aparência') rows.push([]); rows.push([S(k, 'm')]); continue; }
+    const sel = k === selName;
+    rows.push({segs: [sp(1), S(pad(k, 19), 'f'), ...v], sel});
+  }
+  rows.push('-');
+  if (first) rows.push([S('Pasta onde a busca começa.')], [S('enter edita o caminho', 'm')]);
+  else rows.push([S('Cores da interface. ←→ troca e já aplica.')], [S('Temas seus: ~/.config/devtator/themes/', 'm')]);
+  const lines = box(w, {title: [S(first ? 'devtator · primeira vez' : 'opções', 'b')], right: first ? null : [S('salvo', 'o')], rows});
+  const k = [['↑↓','escolher'],['←→','mudar'],['enter','editar'],['esc', first ? 'começar' : 'voltar']];
+  term(id, 80, first ? 23 : 21, [{x: 8, y: 1, lines}, {x: 10, y: 1 + lines.length, lines: [keys(k)]}]);
+}
+
+// Montagem
+palette('dA');
+dirB(); dirC(); dirD();
+palette('rFilter', {q: 'lo', max: 6, rows: 14});
+palette('rEmpty', {path: '/var/www/notas', max: 6, rows: 14, counter: [S('0 / 0', 'm')], body: [
+  [], [S('Nenhuma subpasta aqui.', 'm')], [],
+  [S('enter', 'f'), S(' abre o claude em notas', 'm')], [S('←', 'f'), S(' volta para /var/www', 'm')]
+]});
+palette('rNone', {q: 'xyz', max: 6, rows: 14, body: [
+  [], [S('Nada encontrado para ', 'm'), S('xyz', 'b')], [],
+  [S('esc', 'f'), S(' limpa o filtro', 'm')], [S('←', 'f'), S(' sobe para /var', 'm')]
+]});
+options('rOpts', false);
+options('rFirst', true);
+palette('rNarrow', {cols: 60, rows: 18, w: 60, x: 0, bw: 12, time: false, max: 12, keys: [['enter','abrir'],['→','entrar'],['←','voltar'],['f2','opções']]});
+palette('rWide', {cols: 128, rows: 24, w: 88, bw: 18, max: 17, harness: [S('codex', 'w')],
+  note: [S('! codex não encontrado no PATH. ', 'w'), S('f2', 'f'), S(' troca o harness', 'm')]});
+
+// Troca de tema: só variáveis CSS, as telas não são redesenhadas.
+function setTheme(name) {
+  const t = T[name];
+  for (const [r] of ROLES) document.documentElement.style.setProperty('--' + r, t[r]);
+  document.querySelectorAll('[data-t]').forEach(b => b.setAttribute('aria-pressed', b.dataset.t === name));
+  document.getElementById('toml').textContent =
+    `# ~/.config/devtator/themes/${name}.toml\n# ${t.d}\n` +
+    ROLES.map(([r, d]) => `${r.padEnd(7)}= "${t[r]}"  # ${d}`).join('\n');
+  try { localStorage.setItem('devtator-tema', name); } catch (e) {}
+}
+const bar = document.getElementById('bar'), grid = document.getElementById('themes');
+for (const [name, t] of Object.entries(T)) {
+  bar.insertAdjacentHTML('beforeend', `<button data-t="${name}">${name}</button>`);
+  grid.insertAdjacentHTML('beforeend', `<button class="th" data-t="${name}"><b>${name}</b><br><span class="soft">${t.d}</span>
+    <div class="sw">${ROLES.map(([r]) => `<i style="background:${t[r]}"></i><span>${r}</span><code>${t[r]}</code>`).join('')}</div></button>`);
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (b) setTheme(b.dataset.t); });
+let saved = null; try { saved = localStorage.getItem('devtator-tema'); } catch (e) {}
+setTheme(T[saved] ? saved : 'devtator');
 </script>
+</body>
+</html>
