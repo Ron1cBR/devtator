@@ -53,6 +53,7 @@ rm ~/.local/bin/devtator ~/.local/bin/dev  # outras distros
 - **Acha o projeto na hora.** Digite parte do nome: a busca olha até 3 níveis de pastas.
 - **Continua de onde você parou.** As últimas conversas do Claude Code ficam no topo da lista.
 - **Mostra o que a IA mudou.** O git diff fica ao lado, com o código colorido e o trecho exato em destaque.
+- **Mostra quanto você já usou.** O contexto da conversa e os limites do plano do Claude Code, com o tempo que falta para zerar.
 - **Tem um terminal junto.** O seu shell, já na pasta do projeto, sem sair da conversa.
 - **Diz onde você está.** Cada projeto tem uma cor, a mesma em qualquer janela.
 - **É leve.** Um binário só, de menos de 2 MB, feito em Rust.

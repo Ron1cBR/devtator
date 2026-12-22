@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>devtator UI v18</title>
-<meta name="claude:search" content="Prévia interativa das telas do devtator, um launcher de terminal para abrir projetos com um assistente de IA. Percorre o caminho todo pelo teclado: primeira vez, busca de pastas, sessão do Claude com o header e o git diff ao lado, e o menu com options, help e quit. Preto e branco, em grade de caracteres, no espírito do btop.">
+<title>devtator UI v19</title>
+<meta name="claude:search" content="Prévia interativa das telas do devtator, um launcher de terminal para abrir projetos com um assistente de IA. Percorre o caminho todo pelo teclado: primeira vez, busca de pastas, sessão do Claude com o header, o uso do plano e o git diff ao lado, e o menu com options, help e quit. Preto e branco, em grade de caracteres, no espírito do btop.">
 <style>
 /* a fonte do terminal: a do sistema quando existe, senão baixa a mesma */
 @font-face{font-family:"DejaVu Mono";src:local("DejaVu Sans Mono"),url(https://cdn.jsdelivr.net/npm/dejavu-fonts-ttf@2.37.3/ttf/DejaVuSansMono.ttf);font-weight:400}
@@ -37,7 +37,7 @@ td:first-child{color:var(--ink);white-space:nowrap;padding-right:24px}
 <body>
 <main>
 <h1>Telas do devtator</h1>
-<p>Clique no terminal e siga pelo teclado, do começo ao fim: configurar, buscar, abrir o Claude, ver o diff, usar o terminal e chamar o menu. As pastas e a conversa são só exemplos.</p>
+<p>Clique no terminal e siga pelo teclado, do começo ao fim: configurar, buscar, abrir o Claude, ver o diff, usar o terminal e chamar o menu. As pastas, a conversa e os números são só exemplos.</p>
 <div class="bar">
   <button id="s-inicio" aria-pressed="true">Primeira vez</button>
   <button id="s-lista" aria-pressed="false">Busca</button>
@@ -45,6 +45,7 @@ td:first-child{color:var(--ink);white-space:nowrap;padding-right:24px}
   <span class="gap"></span>
   <button id="k-f4">Terminal</button>
   <button id="k-f3">Diff</button>
+  <button id="k-hi" aria-pressed="false">Limite apertando</button>
   <button id="k-f2">Menu</button>
 </div>
 <div id="win"><div id="title"></div><canvas id="t" tabindex="0" role="img" aria-label="Terminal com as telas do devtator: primeira vez, busca, sessão do Claude com diff e terminal, e menu"></canvas></div>
@@ -68,6 +69,7 @@ td:first-child{color:var(--ink);white-space:nowrap;padding-right:24px}
 <h2>Dentro do Claude</h2>
 <table>
 <tr><td>Header</td><td>À esquerda, a etiqueta do projeto e a branch. À direita, os botões. O que está à vista fica branco.</td></tr>
+<tr><td>Uso do Claude</td><td>A linha embaixo da caixa de texto. <b>contexto</b> é o quanto a conversa já encheu, até o ponto em que o Claude compacta. <b>5h</b> e <b>7d</b> são o quanto já foi de cada limite do plano, e o tempo que falta para as 5 horas zerarem diminui sozinho. Amarelo a partir de 75%, quando o 7d também mostra quando zera, e vermelho a partir de 90%: veja em <b>Limite apertando</b>. Em espaço estreito, o texto encurta. Quem já tem uma status line no Claude continua com a sua.</td></tr>
 <tr><td>Cor do projeto</td><td>Cada projeto ganha uma cor na primeira vez e fica com ela em qualquer janela. Clicar na etiqueta troca.</td></tr>
 <tr><td>terminal</td><td>Clique ou <b>F4</b>: abre o seu shell na pasta do projeto, já com o teclado nele. De novo, esconde sem fechar: o que estava rodando continua, e um ponto verde no botão avisa. <b>exit</b> fecha de vez.</td></tr>
 <tr><td>Diff e terminal</td><td>Os dois dividem o lado direito, sem mudar o tamanho do Claude. A barra entre eles ajusta. Nas pontas ela para embaixo do header ou no rodapé, sempre à vista para puxar de volta.</td></tr>
@@ -144,6 +146,16 @@ let term=false, focus='claude', hsp=.5, pr=0; // terminal aberto, quem tem o tec
 let diff=false, split=.5, top=-1, inp='', drag=false, hot=null;
 let lat=false, word1=true, color=true, file=0, ltop=0, last=0, vis=[], osel=0;
 const CHIP='#3a3d42';
+// uso do Claude: nome, porcentagem e quanto falta para zerar
+let hi=false; // o exemplo com o limite apertando
+const YEL='#e5c07b', heat=p=>p>=90?RED:p>=75?YEL:null;
+const USO=()=>[...talk&&!talk.c.length?[]:[['contexto',hi?81:42]],['5h',hi?92:9,hi?'35min':'2h40'],['7d',hi?78:39,hi?'1d3h':'']];
+function usage(x,y,w){
+  const make=(U,gap,pre)=>U.flatMap(([n,p,t],i)=>[[i?gap:'',FG],[n+' ',heat(p)||MUTED],[p+'%',heat(p)||FG,!!heat(p)],[t?pre+t:'',MUTED]]);
+  const len=L=>L.reduce((n,l)=>n+l[0].length,0),U=USO();
+  let L=make(U,'   ',' zera em ');if(len(L)>w)L=make(U,'  ',' ');if(len(L)>w)L=make(U.filter(u=>u[0]!=='contexto'),'  ',' ');
+  for(const [t,f,b] of L){put(x,y,t,f,{w:b});x+=t.length}
+}
 // fundo das linhas mudadas e do trecho exato, e cores do código (tema devtator)
 const BACK={'+':['#22362a','#2c603c'],'-':['#402a2d','#71373c']};
 const KW='#569cd6', CTL='#c586c0', FN='#dcdcaa', STR='#ce9178', NUM='#b5cea8', COM='#74a65e', TYP='#4ec9b0', VAR='#9cdcfe', PUN=FG;
@@ -358,9 +370,9 @@ function claude(){
     [['● ',GREEN],['Update',WHITE,1],['(api/main.go)',FG]],[['  └ 17 linhas novas, 7 removidas',MUTED]],[],
     [['● ',GREEN],['Bash',WHITE,1],['(go test ./...)',FG]],[['  └ 38 testes passaram',MUTED]],[],
     [['● ',WHITE],['Pronto. A API, o site, o app e o relatório usam a mesma faixa, e um CEP sem entrega mostra erro em vez de cobrar errado.',FG]]]].flatMap(l=>l.length?wrap(l,w-2):[l]);
-    const y=rows-5;L.forEach((l,i)=>{let x=1;for(const [t,f,b] of l){put(x,2+i,t,f,{w:b});x+=[...t].length}});
+    const y=rows-6;L.forEach((l,i)=>{let x=1;for(const [t,f,b] of l){put(x,2+i,t,f,{w:b});x+=[...t].length}});
     put(0,y,'─'.repeat(w),LINE);put(1,y+1,'>',FG);const t=inp.slice(-(w-6));put(3,y+1,t,FG);if(eye||!me)put(3+t.length,y+1,'█',me?FG:LINE);put(0,y+2,'─'.repeat(w),LINE);
-    put(2,y+3,'? atalhos',MUTED);
+    usage(2,y+3,w-4);put(2,y+4,'? atalhos',MUTED);
     L1=1e9;
   }
   if(w)hits.push([1,rows,()=>{focus='claude';draw()},0,w,'area']);
@@ -656,6 +668,7 @@ const on=(id,f)=>document.getElementById(id).addEventListener('click',()=>{f();c
 for(const s of['inicio','lista','claude'])on('s-'+s,()=>{if(s==='claude'){talk=null;proj='cliente/loja';branch='main'}go(s)});
 on('k-f2',()=>{if(scene==='inicio'||scene==='fim')go('lista');key('F2')});
 on('k-f3',()=>{if(scene!=='claude'||menu)go('claude');toggle()});
+on('k-hi',()=>{if(scene!=='claude'||menu)go('claude');hi=!hi;document.getElementById('k-hi').setAttribute('aria-pressed',hi);draw()});
 on('k-f4',()=>{if(scene!=='claude'||menu)go('claude');tterm()});
 let beat=0;
 if(!still)setInterval(()=>{eye=!eye;if(busy&&++beat%3===0)tl.push(['','GET /frete 200 em '+(8+beat%9)+' ms',MUTED]);if(tl.length>200)tl.splice(0,100);if((menu==='menu'||!menu&&scene!=='fim'))draw()},550);

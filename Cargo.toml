@@ -1,6 +1,6 @@
 [package]
 name = "devtator"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2024"
 description = "Launcher de terminal para abrir projetos com um harness de IA"
 license = "MIT"
@@ -15,6 +15,7 @@ libc = "0.2.192"
 memchr = "2.8.4"
 ratatui = "0.30.2"
 serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
 signal-hook = "0.3.18"
 toml = "1.2.3"
 unicode-width = "0.2.3"

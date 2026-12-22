@@ -30,7 +30,7 @@ use crate::letters::put;
 use crate::menu::{Answer, Menu};
 use crate::term::Term;
 use crate::theme::{Theme, cut, mix};
-use crate::{App, BLINK, config, projects, pty};
+use crate::{App, BLINK, config, projects, pty, usage};
 
 /// As teclas do devtator nos terminais comuns, no console do Linux e no protocolo novo de teclado.
 const F2: [&[u8]; 4] = [b"\x1bOQ", b"\x1b[12~", b"\x1b[[B", b"\x1b[Q"];
@@ -427,7 +427,7 @@ pub fn run(app: &mut App, dir: &Path, cmd: &str) -> io::Result<u8> {
     let size = terminal::size()?;
     let modes = pty::modes()?;
     let rows = size.1.saturating_sub((size.1 >= MIN_ROWS) as u16);
-    let harness = Term::open(cmd, dir, (size.0, rows), &modes)?;
+    let harness = Term::open(&usage::watch(cmd, dir), dir, (size.0, rows), &modes)?;
     let now = Instant::now();
     let long_ago = now.checked_sub(INFO_WAIT).unwrap_or(now);
     let mut session = Session {

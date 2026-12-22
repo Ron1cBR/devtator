@@ -14,6 +14,7 @@ mod syntax;
 mod talks;
 mod term;
 mod theme;
+mod usage;
 mod words;
 
 use std::io::{self, IsTerminal, Write};
@@ -232,6 +233,9 @@ fn real_main() -> io::Result<ExitCode> {
     if has("--version") || has("-V") {
         println!("devtator {}", env!("CARGO_PKG_VERSION"));
         return Ok(ExitCode::SUCCESS);
+    }
+    if has(usage::FLAG) {
+        return usage::print().map(|()| ExitCode::SUCCESS);
     }
     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
         return Err(io::Error::other("devtator precisa rodar num terminal"));

@@ -66,13 +66,19 @@ fn local_day(secs: i64) -> (i64, String) {
 
 // ---- o comando ----
 
-/// O comando abre o Claude e aceita mais um argumento no fim?
-fn can_resume(cmd: &str) -> bool {
-    let claude = config::program(cmd).is_some_and(|p| Path::new(p).file_name().is_some_and(|n| n == "claude"));
-    let chosen = ["-r", "--resume", "-c", "--continue", "-p", "--print", "--session-id"];
-    claude
+/// O comando só abre o Claude, e aceita mais um argumento no fim?
+pub fn is_claude(cmd: &str) -> bool {
+    config::program(cmd).is_some_and(|p| Path::new(p).file_name().is_some_and(|n| n == "claude"))
         && !cmd.contains(|c: char| ";&|<>(){}$`#\n".contains(c))
-        && !cmd.split_whitespace().any(|arg| chosen.contains(&arg.split('=').next().unwrap_or(arg)))
+}
+
+/// O comando já tem um destes argumentos, como `--nome` ou `--nome=valor`?
+pub fn has_arg(cmd: &str, args: &[&str]) -> bool {
+    cmd.split_whitespace().any(|arg| args.contains(&arg.split('=').next().unwrap_or(arg)))
+}
+
+fn can_resume(cmd: &str) -> bool {
+    is_claude(cmd) && !has_arg(cmd, &["-r", "--resume", "-c", "--continue", "-p", "--print", "--session-id"])
 }
 
 /// O comando que volta para a conversa `id`.
@@ -88,7 +94,7 @@ fn is_id(id: &str) -> bool {
 // ---- leitura ----
 
 /// Pasta do Claude Code.
-fn root() -> PathBuf {
+pub fn root() -> PathBuf {
     match std::env::var_os("CLAUDE_CONFIG_DIR").filter(|v| !v.is_empty()) {
         Some(dir) => PathBuf::from(dir),
         None => config::expand_home("~/.claude"),

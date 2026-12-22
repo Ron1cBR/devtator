@@ -49,6 +49,12 @@ removed_line = "#402a2d"
 #* Fundo do pedaço exato que saiu da linha.
 removed_text = "#71373c"
 
+#* Uso do Claude a partir de 75%.
+usage_high = "#e5c07b"
+
+#* Uso do Claude a partir de 90%.
+usage_full = "#e06c75"
+
 #* Código: palavras da linguagem (fn, class, const).
 keyword = "#569cd6"
 

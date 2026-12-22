@@ -49,6 +49,9 @@ pub struct Theme {
     pub added_text: Color,
     pub removed_line: Color,
     pub removed_text: Color,
+    /// Uso do Claude: perto do limite, e quase nele.
+    pub usage_high: Color,
+    pub usage_full: Color,
     /// Cores do código no diff.
     pub keyword: Color,
     pub control: Color,
@@ -85,6 +88,8 @@ impl Theme {
             added_text: c,
             removed_line: c,
             removed_text: c,
+            usage_high: c,
+            usage_full: c,
             keyword: c,
             control: c,
             function: c,
@@ -100,7 +105,7 @@ impl Theme {
     }
 
     /// Nome no arquivo de cada cor.
-    fn slots(&mut self) -> [(&'static str, &mut Color); 23 + PROJECT_COLORS] {
+    fn slots(&mut self) -> [(&'static str, &mut Color); 25 + PROJECT_COLORS] {
         let [p1, p2, p3, p4, p5, p6, p7, p8] = &mut self.projects;
         [
             ("bg", &mut self.bg),
@@ -118,6 +123,8 @@ impl Theme {
             ("added_text", &mut self.added_text),
             ("removed_line", &mut self.removed_line),
             ("removed_text", &mut self.removed_text),
+            ("usage_high", &mut self.usage_high),
+            ("usage_full", &mut self.usage_full),
             ("keyword", &mut self.keyword),
             ("control", &mut self.control),
             ("function", &mut self.function),
