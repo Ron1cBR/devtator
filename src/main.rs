@@ -1,161 +1,199 @@
 mod config;
+mod diff;
+mod filter;
 mod input;
+mod letters;
+mod menu;
 mod options;
+mod projects;
+mod pty;
 mod search;
+mod session;
+mod start;
+mod syntax;
+mod talks;
+mod term;
 mod theme;
+mod words;
 
-use std::io::{self, IsTerminal};
-use std::os::unix::process::CommandExt;
-use std::path::PathBuf;
-use std::process::{Command, ExitCode};
+use std::io::{self, IsTerminal, Write};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::time::Duration;
 
-use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
-use ratatui::layout::{Constraint, Flex, Layout};
-use ratatui::widgets::{Clear, Paragraph};
-use ratatui::{DefaultTerminal, Frame};
+use ratatui::DefaultTerminal;
+use ratatui::crossterm::event::{
+    self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers,
+};
 
 use config::Config;
-use options::Options;
-use search::Search;
+use menu::{Answer, Menu};
+use search::{Search, harness_name};
+use start::Start;
 use theme::Theme;
+
+/// Ritmo do cursor que pisca.
+pub const BLINK: Duration = Duration::from_millis(550);
+
+/// O que o terminal avisa do mouse: nada, só cliques e a roda, ou também os movimentos.
+const MOUSE_OFF: &str = "\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l";
+const MOUSE_CLICKS: &str = "\x1b[?1000h\x1b[?1006h";
+const MOUSE_ALL: &str = "\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h";
 
 /// O que uma tela pede ao loop principal depois de uma tecla.
 pub enum Action {
     None,
-    Quit,
-    /// Abrir o harness nesta pasta.
-    Open(PathBuf),
-    OpenOptions,
-    /// Esc nas opções: volta para a busca.
-    Cancel,
-    /// Uma opção mudou: salva na hora.
-    Changed(Config),
-    /// Esc no primeiro uso: salva e começa a usar.
+    /// Abrir o harness nesta pasta, com este comando.
+    Open(PathBuf, String),
+    Menu,
+    /// Fim da primeira vez: salva e começa a usar.
     Saved(Config),
 }
 
-struct App {
+enum Screen {
+    Start(Start),
+    Search(Search),
+}
+
+pub struct App {
     /// Config salva em disco.
     config: Config,
     theme: Theme,
     /// Avisos do tema (cor inválida, tema não encontrado). Aparecem embaixo da busca.
     warnings: Vec<String>,
-    search: Option<Search>,
-    /// As opções, quando abertas, ocupam a tela no lugar da busca.
-    options: Option<Options>,
-    /// A pergunta "sair do devtator?" está aberta.
-    confirm_quit: bool,
+    screen: Screen,
+    /// O menu, quando aberto, fica por cima da tela apagada.
+    menu: Option<Menu>,
+}
+
+/// A busca com a config atual, ou a primeira vez se a pasta base não existir.
+fn screen_for(config: &Config) -> Screen {
+    match config::resolve_dir(&config.base_dir) {
+        Some(base) => Screen::Search(Search::new(base, &config.harness)),
+        None => Screen::Start(Start::new(config, false)),
+    }
 }
 
 impl App {
-    fn new(config: Config) -> Self {
+    fn new(saved: Option<Config>) -> Self {
+        let config = saved.clone().unwrap_or_default();
         let (theme, warnings) = theme::for_config(&config);
-        Self { config, theme, warnings, search: None, options: None, confirm_quit: false }
+        let screen = match saved {
+            Some(_) => screen_for(&config),
+            None => Screen::Start(Start::new(&config, true)),
+        };
+        Self { config, theme, warnings, screen, menu: None }
     }
 
-    fn use_config(&mut self, cfg: Config) {
-        let (theme, warnings) = theme::for_config(&cfg);
-        self.theme = theme;
-        self.warnings = warnings;
+    /// Grava no config.toml e já aplica.
+    fn save(&mut self, cfg: Config) -> Result<(), String> {
+        config::save(&cfg).map_err(|e| format!("não consegui salvar {}: {e}", config::path().display()))?;
+        (self.theme, self.warnings) = theme::for_config(&cfg);
         self.config = cfg;
+        Ok(())
     }
 
-    /// Abre a busca com a config atual, ou as opções se a pasta base não existir mais.
-    fn start(&mut self) {
-        match config::resolve_dir(&self.config.base_dir) {
-            Some(base) => {
-                match &mut self.search {
-                    Some(search) => search.reload(&self.config, base),
-                    None => self.search = Some(Search::new(base, &self.config)),
-                }
-                self.options = None;
-            }
-            None => {
-                let note = format!("a pasta base ({}) não existe mais", self.config.base_dir);
-                self.options = Some(Options::new(&self.config, true, Some(note)));
-                self.search = None;
-            }
+    /// Nome curto de uma pasta: a partir da pasta base, ou o caminho inteiro se estiver fora dela.
+    fn label(&self, dir: &Path) -> String {
+        let base = config::resolve_dir(&self.config.base_dir);
+        match base.and_then(|b| dir.strip_prefix(b).ok().map(|p| p.display().to_string())) {
+            Some(path) if !path.is_empty() => path,
+            _ => config::display(dir),
         }
     }
 
-    /// Grava no config.toml. O erro aparece nas opções.
-    fn save(&mut self, cfg: Config) -> bool {
-        match config::save(&cfg) {
-            Ok(()) => {
-                self.use_config(cfg);
-                true
-            }
-            Err(e) => {
-                if let Some(o) = &mut self.options {
-                    o.fail(format!("não consegui salvar {}: {e}", config::path().display()));
-                }
-                false
-            }
+    /// Fecha o menu e aplica na tela as opções que mudaram.
+    fn close_menu(&mut self) {
+        self.menu = None;
+        match (&mut self.screen, config::resolve_dir(&self.config.base_dir)) {
+            (Screen::Search(search), Some(base)) => search.reload(base, &self.config.harness),
+            (Screen::Search(_), None) => self.screen = screen_for(&self.config),
+            (Screen::Start(_), _) => {}
         }
     }
 
-    fn run(&mut self, terminal: &mut DefaultTerminal) -> io::Result<Option<PathBuf>> {
+    fn draw(&mut self, terminal: &mut DefaultTerminal, eye: bool) -> io::Result<()> {
+        let (t, menu) = (&self.theme, &self.menu);
+        terminal.draw(|f| {
+            let area = f.area();
+            t.fill(f, area);
+            let buf = f.buffer_mut();
+            let behind = menu.is_some();
+            match &mut self.screen {
+                Screen::Start(s) => s.draw(buf, t, eye, behind),
+                Screen::Search(s) => {
+                    s.draw(buf, t, &self.config, self.warnings.first().map(String::as_str), eye);
+                }
+            }
+            if let Some(menu) = menu {
+                t.dim(buf);
+                menu.draw(f, t, &harness_name(&self.config.harness), eye);
+            }
+        })?;
+        Ok(())
+    }
+
+    /// Devolve a pasta escolhida e o comando, ou None se for para sair.
+    fn run(&mut self, terminal: &mut DefaultTerminal) -> io::Result<Option<(PathBuf, String)>> {
+        let mut eye = true;
+        let mut mouse = MOUSE_OFF;
         loop {
-            let (search, options) = (&mut self.search, &self.options);
-            let (theme, config, warning) = (&self.theme, &self.config, self.warnings.first());
-            let confirm = self.confirm_quit;
-            terminal.draw(|f| {
-                let t = options.as_ref().map_or(theme, |o| &o.theme);
-                match (options, search) {
-                    (Some(o), _) => o.draw(f),
-                    (None, Some(s)) => s.draw(f, theme, config, warning.map(String::as_str)),
-                    (None, None) => {
-                        let area = f.area();
-                        t.fill(f, area);
-                    }
-                }
-                if confirm {
-                    draw_confirm(f, t);
-                }
-            })?;
-
-            let Event::Key(key) = event::read()? else { continue };
-            if key.kind != KeyEventKind::Press {
-                continue;
-            }
-            // sair sempre pede confirmação, para Esc ou Ctrl+C sem querer não fecharem o devtator
-            if self.confirm_quit {
-                self.confirm_quit = false;
-                if key.code == KeyCode::Esc || is_ctrl_c(&key) {
-                    return Ok(None);
-                }
-                // outra tecla: fecha a pergunta e segue normal, sem perder o que foi digitado
-            } else if is_ctrl_c(&key) {
-                self.confirm_quit = true;
-                continue;
-            }
-
-            let action = if let Some(o) = &mut self.options {
-                o.key(key)
-            } else if let Some(s) = &mut self.search {
-                s.key(key, &self.config)
-            } else {
-                Action::Quit
+            // a busca só quer cliques e a roda: receber cada movimento do mouse seria trabalho à toa
+            let wanted = match (&self.menu, &self.screen) {
+                (Some(_), _) => MOUSE_ALL,
+                (None, Screen::Search(_)) => MOUSE_CLICKS,
+                (None, Screen::Start(_)) => MOUSE_OFF,
             };
-
-            match action {
-                Action::None => {}
-                Action::Quit => self.confirm_quit = true,
-                Action::Open(dir) => return Ok(Some(dir)),
-                Action::OpenOptions => self.options = Some(Options::new(&self.config, false, None)),
-                Action::Cancel => self.start(),
-                Action::Changed(cfg) => {
-                    if self.save(cfg) {
-                        if let Some(o) = &mut self.options {
-                            o.saved();
+            if mouse != wanted {
+                mouse = wanted;
+                send(MOUSE_OFF);
+                send(mouse);
+            }
+            self.draw(terminal, eye)?;
+            if !event::poll(BLINK)? {
+                eye = !eye;
+                continue;
+            }
+            let event = event::read()?;
+            eye = true;
+            if let Some(menu) = &mut self.menu {
+                let answer = match event {
+                    Event::Key(key) if key.kind == KeyEventKind::Press => menu.key(key, &self.config),
+                    Event::Mouse(ev) => menu.mouse(ev, terminal.get_frame().area(), &self.config),
+                    _ => continue,
+                };
+                match answer {
+                    Answer::None => {}
+                    Answer::Back => self.close_menu(),
+                    Answer::Quit => return Ok(None),
+                    Answer::Changed(cfg) => {
+                        let result = self.save(cfg);
+                        if let Some(menu) = &mut self.menu {
+                            menu.saved(result);
                         }
                     }
                 }
-                Action::Saved(cfg) => {
-                    if self.save(cfg) {
-                        self.start();
-                    }
+                continue;
+            }
+            let action = match (event, &mut self.screen) {
+                (Event::Key(key), _) if key.kind != KeyEventKind::Press => continue,
+                (Event::Key(key), _) if is_ctrl_c(&key) => {
+                    self.menu = Some(Menu::quit());
+                    continue;
                 }
+                (Event::Key(key), Screen::Start(s)) => s.key(key),
+                (Event::Key(key), Screen::Search(s)) => s.key(key, &self.config),
+                (Event::Mouse(ev), Screen::Search(s)) => s.mouse(ev, &self.config),
+                _ => continue,
+            };
+            match action {
+                Action::None => {}
+                Action::Open(dir, cmd) => return Ok(Some((dir, cmd))),
+                Action::Menu => self.menu = Some(Menu::new()),
+                Action::Saved(cfg) => match (self.save(cfg), &mut self.screen) {
+                    (Err(e), Screen::Start(s)) => s.fail(e),
+                    _ => self.screen = screen_for(&self.config),
+                },
             }
         }
     }
@@ -165,20 +203,9 @@ fn is_ctrl_c(key: &KeyEvent) -> bool {
     key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL)
 }
 
-/// Pergunta "sair do devtator?" no meio da tela, por cima de qualquer tela.
-fn draw_confirm(f: &mut Frame, t: &Theme) {
-    let area = f.area();
-    let [col] = Layout::horizontal([Constraint::Length(44.min(area.width))]).flex(Flex::Center).areas(area);
-    let [rect] = Layout::vertical([Constraint::Length(3)]).flex(Flex::Center).areas(col);
-    let block = t.panel(t.warn).style(t.base()).title_top(t.title(vec![t.bold("sair do devtator?")]));
-    let keys = t.keys(&[("esc", "sai"), ("outra tecla", "continua")]).centered();
-    f.render_widget(Clear, rect);
-    f.render_widget(Paragraph::new(keys).block(block), rect);
-}
-
 fn main() -> ExitCode {
     match real_main() {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(code) => code,
         Err(e) => {
             eprintln!("devtator: {e}");
             ExitCode::FAILURE
@@ -186,12 +213,12 @@ fn main() -> ExitCode {
     }
 }
 
-fn real_main() -> io::Result<()> {
+fn real_main() -> io::Result<ExitCode> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let has = |flag: &str| args.iter().any(|a| a == flag);
     if has("--version") || has("-V") {
         println!("devtator {}", env!("CARGO_PKG_VERSION"));
-        return Ok(());
+        return Ok(ExitCode::SUCCESS);
     }
     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
         return Err(io::Error::other("devtator precisa rodar num terminal"));
@@ -199,31 +226,38 @@ fn real_main() -> io::Result<()> {
 
     // --config: config com erro não impede abrir as opções (e ser regravada)
     let saved = if has("--config") { config::load().ok().flatten() } else { config::load()? };
-    let mut app = App::new(saved.clone().unwrap_or_default());
-    match saved {
-        None => app.options = Some(Options::new(&app.config, true, None)),
-        Some(_) => {
-            app.start();
-            if has("--config") && app.search.is_some() {
-                app.options = Some(Options::new(&app.config, false, None));
-            }
-        }
+    let mut app = App::new(saved);
+    if has("--config") && matches!(app.screen, Screen::Search(_)) {
+        app.menu = Some(Menu::options(&app.config));
     }
 
-    let mut terminal = ratatui::init();
-    let chosen = app.run(&mut terminal);
-    ratatui::restore();
-    let Some(dir) = chosen? else { return Ok(()) };
-    let Some(search) = app.search else { return Ok(()) };
+    // guarda o título da janela, para devolver ao sair
+    send(&format!("{}\x1b]2;devtator\x07", session::TITLE_SAVE));
+    let result = open(&mut app);
+    send(session::TITLE_BACK);
+    result
+}
 
-    // ponytail: recentes são conveniência, falha ao gravar não impede abrir o harness
-    let _ = config::save_recent(&search.recents, &dir, app.config.max_recents);
-    // exec troca este processo pelo harness: quando ele fecha, sobra só o shell
-    let err = Command::new("sh")
-        .arg("-c")
-        .arg(&app.config.harness)
-        .current_dir(&dir)
-        .env("PWD", &dir)
-        .exec();
-    Err(io::Error::new(err.kind(), format!("falha ao abrir o harness: {err}")))
+/// Manda uma sequência direto para o terminal.
+fn send(sequence: &str) {
+    let mut out = io::stdout();
+    let _ = out.write_all(sequence.as_bytes()).and_then(|()| out.flush());
+}
+
+fn open(app: &mut App) -> io::Result<ExitCode> {
+    let mut terminal = ratatui::init();
+    // o ratatui devolve o terminal ao shell se algo quebrar. Na thread do diff não: a sessão continua
+    let restore = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if std::thread::current().name() != Some(diff::THREAD) {
+            restore(info);
+        }
+    }));
+    let chosen = app.run(&mut terminal);
+    send(MOUSE_OFF);
+    ratatui::restore();
+    match chosen? {
+        Some((dir, cmd)) => session::run(app, &dir, &cmd).map(ExitCode::from),
+        None => Ok(ExitCode::SUCCESS),
+    }
 }

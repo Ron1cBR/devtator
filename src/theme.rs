@@ -6,6 +6,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use ratatui::Frame;
+use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -14,15 +15,18 @@ use ratatui::widgets::{Block, BorderType, Clear};
 use crate::config;
 
 /// Temas que vêm com o devtator. O primeiro é o padrão e a reserva das cores que faltarem.
-const BUILTIN: [(&str, &str); 6] = [
+const BUILTIN: [(&str, &str); 7] = [
     ("devtator", include_str!("../themes/devtator.toml")),
     ("devtator-claro", include_str!("../themes/devtator-claro.toml")),
     ("brasa", include_str!("../themes/brasa.toml")),
     ("floresta", include_str!("../themes/floresta.toml")),
     ("papel", include_str!("../themes/papel.toml")),
     ("meia-noite", include_str!("../themes/meia-noite.toml")),
+    ("ciano", include_str!("../themes/ciano.toml")),
 ];
 pub const DEFAULT: &str = BUILTIN[0].0;
+/// Quantas cores diferentes um projeto pode ter no header.
+pub const PROJECT_COLORS: usize = 8;
 /// Onde o `.deb` instala os temas, para você copiar e editar.
 pub const SYSTEM_DIR: &str = "/usr/share/devtator/themes";
 
@@ -37,6 +41,27 @@ pub struct Theme {
     pub ok: Color,
     pub warn: Color,
     pub error: Color,
+    /// Linhas novas e removidas no diff.
+    pub added: Color,
+    pub removed: Color,
+    /// Fundo das linhas novas e removidas, e do trecho exato que mudou nelas.
+    pub added_line: Color,
+    pub added_text: Color,
+    pub removed_line: Color,
+    pub removed_text: Color,
+    /// Cores do código no diff.
+    pub keyword: Color,
+    pub control: Color,
+    pub function: Color,
+    pub string: Color,
+    pub number: Color,
+    pub comment: Color,
+    pub kind: Color,
+    pub variable: Color,
+    /// Cores dos projetos no header.
+    pub projects: [Color; PROJECT_COLORS],
+    /// O `bg` do arquivo, mesmo quando o fundo pintado é o do terminal. As misturas de cor usam este.
+    pub paper: Color,
     /// Vem da opção `rounded_corners`, não do arquivo do tema.
     pub rounded: bool,
 }
@@ -44,11 +69,39 @@ pub struct Theme {
 impl Theme {
     fn blank() -> Self {
         let c = Color::Reset;
-        Self { bg: c, fg: c, muted: c, line: c, accent: c, select: c, ok: c, warn: c, error: c, rounded: true }
+        Self {
+            bg: c,
+            fg: c,
+            muted: c,
+            line: c,
+            accent: c,
+            select: c,
+            ok: c,
+            warn: c,
+            error: c,
+            added: c,
+            removed: c,
+            added_line: c,
+            added_text: c,
+            removed_line: c,
+            removed_text: c,
+            keyword: c,
+            control: c,
+            function: c,
+            string: c,
+            number: c,
+            comment: c,
+            kind: c,
+            variable: c,
+            projects: [c; PROJECT_COLORS],
+            paper: c,
+            rounded: true,
+        }
     }
 
     /// Nome no arquivo de cada cor.
-    fn slots(&mut self) -> [(&'static str, &mut Color); 9] {
+    fn slots(&mut self) -> [(&'static str, &mut Color); 23 + PROJECT_COLORS] {
+        let [p1, p2, p3, p4, p5, p6, p7, p8] = &mut self.projects;
         [
             ("bg", &mut self.bg),
             ("fg", &mut self.fg),
@@ -59,6 +112,28 @@ impl Theme {
             ("ok", &mut self.ok),
             ("warn", &mut self.warn),
             ("error", &mut self.error),
+            ("added", &mut self.added),
+            ("removed", &mut self.removed),
+            ("added_line", &mut self.added_line),
+            ("added_text", &mut self.added_text),
+            ("removed_line", &mut self.removed_line),
+            ("removed_text", &mut self.removed_text),
+            ("keyword", &mut self.keyword),
+            ("control", &mut self.control),
+            ("function", &mut self.function),
+            ("string", &mut self.string),
+            ("number", &mut self.number),
+            ("comment", &mut self.comment),
+            ("type", &mut self.kind),
+            ("variable", &mut self.variable),
+            ("project_1", p1),
+            ("project_2", p2),
+            ("project_3", p3),
+            ("project_4", p4),
+            ("project_5", p5),
+            ("project_6", p6),
+            ("project_7", p7),
+            ("project_8", p8),
         ]
     }
 
@@ -80,7 +155,12 @@ impl Theme {
 
     /// Texto em destaque: a cor do texto, em negrito.
     pub fn bold<'a>(&self, s: impl Into<Cow<'a, str>>) -> Span<'a> {
-        Span::styled(s, Style::new().fg(self.fg).add_modifier(Modifier::BOLD))
+        self.strong(self.fg, s)
+    }
+
+    /// Texto em negrito nesta cor.
+    pub fn strong<'a>(&self, color: Color, s: impl Into<Cow<'a, str>>) -> Span<'a> {
+        Span::styled(s, Style::new().fg(color).add_modifier(Modifier::BOLD))
     }
 
     /// Caixa com a borda nesta cor.
@@ -106,17 +186,10 @@ impl Theme {
         Line::from(out).right_aligned()
     }
 
-    /// Linha de teclas embaixo da caixa: tecla no texto normal, descrição apagada.
+    /// Dica de teclas, toda apagada: `enter abre   esc volta`.
     pub fn keys(&self, pairs: &[(&str, &str)]) -> Line<'static> {
-        let mut spans = Vec::new();
-        for (i, (key, desc)) in pairs.iter().enumerate() {
-            if i > 0 {
-                spans.push(Span::raw("  "));
-            }
-            spans.push(self.span(self.fg, key.to_string()));
-            spans.push(self.span(self.muted, format!(" {desc}")));
-        }
-        Line::from(spans)
+        let text: Vec<String> = pairs.iter().map(|(key, desc)| format!("{key} {desc}")).collect();
+        Line::from(self.span(self.muted, text.join("   ")))
     }
 
     /// Nome com as letras que casaram com a busca em destaque.
@@ -126,6 +199,56 @@ impl Theme {
             .enumerate()
             .map(|(k, c)| Span::styled(c.to_string(), if positions.contains(&k) { hit } else { base }))
             .collect()
+    }
+
+    /// Caminho de um resultado em até `max` colunas: pastas de cima apagadas, nome no estilo `name`
+    /// e as letras que casaram sublinhadas.
+    /// Se não couber, corta o começo do caminho. Se nem o nome couber, corta o fim dele.
+    pub fn path(&self, path: &str, positions: &[usize], name: Style, max: usize) -> Line<'static> {
+        let chars: Vec<char> = path.chars().collect();
+        let start = chars.iter().rposition(|&c| c == '/').map_or(0, |i| i + 1);
+        let room = max.saturating_sub(1); // o `…` ocupa uma coluna
+        let (range, before, after) = if chars.len() <= max {
+            (0..chars.len(), "", "")
+        } else if chars.len() - start <= room {
+            (chars.len() - room..chars.len(), "…", "")
+        } else {
+            (start..start + room, "", "…")
+        };
+        let mut out = vec![self.span(self.muted, before)];
+        out.extend(range.map(|k| {
+            let style = match k {
+                _ if positions.contains(&k) => name.add_modifier(Modifier::UNDERLINED),
+                _ if k < start => Style::new().fg(self.muted),
+                _ => name,
+            };
+            Span::styled(chars[k].to_string(), style)
+        }));
+        out.push(self.span(self.muted, after));
+        Line::from(out)
+    }
+
+    /// Cor apagada atrás do menu: vira cinza e se aproxima do fundo.
+    fn dim_color(&self, c: Color) -> Color {
+        let Some([r, g, b]) = rgb(c) else { return c };
+        let y = (0.3 * r as f32 + 0.59 * g as f32 + 0.11 * b as f32) as u8;
+        mix(Color::Rgb(y, y, y), self.paper, 0.76)
+    }
+
+    /// Apaga tudo o que já está desenhado, para o menu aparecer por cima.
+    pub fn dim(&self, buf: &mut Buffer) {
+        // células vizinhas quase sempre têm a mesma cor: a conta só é feita quando ela muda
+        let mut fg = (Color::Reset, self.dim_color(self.fg));
+        let mut bg = (Color::Reset, Color::Reset);
+        for cell in &mut buf.content {
+            if cell.fg != fg.0 {
+                fg = (cell.fg, self.dim_color(if cell.fg == Color::Reset { self.fg } else { cell.fg }));
+            }
+            if cell.bg != bg.0 {
+                bg = (cell.bg, self.dim_color(cell.bg));
+            }
+            (cell.fg, cell.bg) = (fg.1, bg.1);
+        }
     }
 
     /// Linha de uma caixa: marca `▌` da seleção, conteúdo e uma coluna de folga, como na proposta.
@@ -183,11 +306,56 @@ pub fn truncate(s: &str, max: usize) -> String {
     out
 }
 
+/// Corta o texto em `max` colunas, com `…` no fim. Conta certo os emojis e as letras largas.
+pub fn cut(s: &str, max: usize) -> String {
+    let width = |s: &str| Span::raw(s).width();
+    if width(s) <= max {
+        return s.to_string();
+    }
+    let mut out = truncate(s, max);
+    while width(&out) > max {
+        out.pop();
+        if out.pop().is_none() {
+            break;
+        }
+        out.push('…');
+    }
+    out
+}
+
 /// Texto em `n` colunas: cortado com `…` ou completado com espaços.
 pub fn pad(s: &str, n: usize) -> String {
     let s = truncate(s, n);
     let len = s.chars().count();
     format!("{s}{}", " ".repeat(n.saturating_sub(len)))
+}
+
+// ---- mistura de cores ----
+
+/// Cor em RGB. As 256 cores do terminal usam a tabela padrão do xterm. None = cor do terminal.
+fn rgb(c: Color) -> Option<[u8; 3]> {
+    const BASE: [[u8; 3]; 16] = [
+        [0, 0, 0], [205, 0, 0], [0, 205, 0], [205, 205, 0], [0, 0, 238], [205, 0, 205], [0, 205, 205], [229, 229, 229],
+        [127, 127, 127], [255, 0, 0], [0, 255, 0], [255, 255, 0], [92, 92, 255], [255, 0, 255], [0, 255, 255], [255, 255, 255],
+    ];
+    match c {
+        Color::Rgb(r, g, b) => Some([r, g, b]),
+        Color::Indexed(i @ 0..16) => Some(BASE[i as usize]),
+        Color::Indexed(i @ 16..232) => {
+            let level = |n: u8| if n == 0 { 0 } else { 55 + n * 40 };
+            let i = i - 16;
+            Some([level(i / 36), level(i / 6 % 6), level(i % 6)])
+        }
+        Color::Indexed(i) => Some([8 + (i - 232) * 10; 3]),
+        _ => None,
+    }
+}
+
+/// `k` de 0 (só `a`) a 1 (só `b`). Se uma delas for a cor do terminal, fica `a`.
+pub fn mix(a: Color, b: Color, k: f32) -> Color {
+    let (Some(x), Some(y)) = (rgb(a), rgb(b)) else { return a };
+    let m = |i: usize| (x[i] as f32 + (y[i] as f32 - x[i] as f32) * k).round() as u8;
+    Color::Rgb(m(0), m(1), m(2))
 }
 
 // ---- leitura dos temas ----
@@ -227,8 +395,13 @@ fn parse(name: &str, text: &str, base: &Theme, warnings: &mut Vec<String>) -> Th
     theme
 }
 
-fn builtin_base() -> Theme {
-    parse(DEFAULT, BUILTIN[0].1, &Theme::blank(), &mut Vec::new())
+/// O tema embutido `i` de `BUILTIN`.
+fn builtin(i: usize) -> Theme {
+    parse(BUILTIN[i].0, BUILTIN[i].1, &Theme::blank(), &mut Vec::new())
+}
+
+fn is_light(c: Color) -> bool {
+    rgb(c).is_some_and(|[r, g, b]| 3 * r as u32 + 6 * g as u32 + b as u32 > 1280)
 }
 
 /// Pasta dos temas do usuário.
@@ -253,10 +426,14 @@ fn find_in(dirs: &[PathBuf], name: &str) -> Option<String> {
 
 /// Carrega o tema pelo nome. Nunca falha: o que der errado vira aviso e usa o `devtator`.
 pub fn load(name: &str) -> (Theme, Vec<String>) {
-    let base = builtin_base();
+    let base = builtin(0);
     let mut warnings = Vec::new();
     let theme = match find_in(&dirs(), name) {
-        Some(text) => parse(name, &text, &base, &mut warnings),
+        Some(text) => {
+            let theme = parse(name, &text, &base, &mut warnings);
+            // num fundo claro, as cores que faltarem vêm do devtator-claro: as escuras sumiriam
+            if is_light(theme.bg) { parse(name, &text, &builtin(1), &mut Vec::new()) } else { theme }
+        }
         None => {
             warnings.push(format!("tema {name} não encontrado, usando {DEFAULT}"));
             base
@@ -269,6 +446,7 @@ pub fn load(name: &str) -> (Theme, Vec<String>) {
 pub fn for_config(cfg: &config::Config) -> (Theme, Vec<String>) {
     let (mut theme, warnings) = load(&cfg.theme);
     theme.rounded = cfg.rounded_corners;
+    theme.paper = theme.bg;
     if !cfg.theme_background {
         theme.bg = Color::Reset; // usa o fundo do terminal
     }
@@ -314,6 +492,33 @@ mod tests {
     }
 
     #[test]
+    fn corta_o_caminho_e_mantem_o_nome() {
+        let t = builtin(0);
+        let name = Style::new().fg(t.fg);
+        let text = |max| -> String { t.path("grupo/sub/projeto", &[], name, max).iter().map(|s| s.content.as_ref()).collect() };
+        assert_eq!(text(17), "grupo/sub/projeto");
+        assert_eq!(text(12), "…sub/projeto");
+        assert_eq!(text(8), "…projeto");
+        assert_eq!(text(5), "proj…"); // nem o nome cabe
+        assert_eq!(text(0), "…");
+        let line = t.path("grupo/api", &[6], name, 20);
+        assert_eq!(line.spans[1].style.fg, Some(t.muted)); // pasta de cima
+        assert!(line.spans[7].style.add_modifier.contains(Modifier::UNDERLINED)); // letra que casou
+        assert_eq!(line.spans[8].style, name);
+    }
+
+    #[test]
+    fn apaga_em_direcao_ao_fundo() {
+        let mut t = builtin(0);
+        t.paper = t.bg;
+        assert_eq!(mix(Color::Rgb(0, 0, 0), Color::Rgb(200, 100, 50), 0.5), Color::Rgb(100, 50, 25));
+        assert_eq!(mix(Color::Reset, t.bg, 0.5), Color::Reset);
+        assert_eq!(t.dim_color(Color::Reset), Color::Reset);
+        let Color::Rgb(r, g, b) = t.dim_color(Color::Indexed(196)) else { panic!() };
+        assert!(r.abs_diff(g) < 4 && g.abs_diff(b) < 8 && r < 0x40, "{r} {g} {b}"); // cinza escuro
+    }
+
+    #[test]
     fn le_cores() {
         assert_eq!(parse_color("#5fd7ff"), Some(Color::Rgb(0x5f, 0xd7, 0xff)));
         assert_eq!(parse_color("default"), Some(Color::Reset));
@@ -321,13 +526,15 @@ mod tests {
         assert_eq!(parse_color("#12345"), None);
         assert_eq!(parse_color("#gggggg"), None);
 
-        let base = builtin_base();
+        let base = builtin(0);
         let mut warnings = Vec::new();
         let theme = parse("meu", "accent = \"#ff0000\"\nfg = \"azul\"\n", &base, &mut warnings);
         assert_eq!(theme.accent, Color::Rgb(0xff, 0, 0)); // cor do arquivo
         assert_eq!(theme.bg, base.bg); // faltando: usa a do devtator
         assert_eq!(theme.fg, base.fg); // inválida: usa a do devtator
         assert_eq!(warnings.len(), 1);
+
+        assert!(is_light(builtin(1).bg) && is_light(Color::Rgb(0xf4, 0xef, 0xe4)) && !is_light(base.bg));
 
         let mut warnings = Vec::new();
         assert_eq!(parse("ruim", "isso não é toml", &base, &mut warnings), base);

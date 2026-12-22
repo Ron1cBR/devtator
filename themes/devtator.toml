@@ -1,31 +1,84 @@
-#? Tema devtator: escuro, ciano frio. A identidade padrão do devtator.
+#? Tema devtator: preto e branco. A identidade padrão do devtator.
 #? Para criar o seu, copie este arquivo para ~/.config/devtator/themes/<nome>.toml,
-#? mude as cores e escolha o tema nas opções (F2). Cor que faltar usa a do tema devtator.
+#? mude as cores e escolha o tema nas opções (F2). Cor que faltar usa a do tema devtator,
+#? ou a do devtator-claro se o seu fundo for claro.
 #? Formato: "#rrggbb". "default" usa a cor do terminal.
 
-#* Fundo. Só é pintado com a opção fundo = do tema.
-bg = "#11151a"
+#* Fundo. Só é pintado com a opção fundo = do tema. Também é a cor para onde a tela apaga atrás do menu.
+bg = "#1e1f22"
 
 #* Texto.
-fg = "#c9d1d9"
+fg = "#d4d6da"
 
-#* Texto secundário: branch, contador e teclas.
-muted = "#7d8590"
+#* Texto secundário: branch, dicas e perguntas.
+muted = "#8a8e96"
 
-#* Bordas e divisórias.
-line = "#2f4a5a"
+#* Bordas, divisórias e o contorno do logo.
+line = "#5c6068"
 
-#* Letras que casaram na busca, marca da seleção e a seta da busca.
-accent = "#5fd7ff"
+#* Destaque: logo, letras grandes e a linha selecionada.
+accent = "#ffffff"
 
-#* Fundo da linha selecionada.
-select = "#1f2a33"
+#* Fundo da linha selecionada e do header.
+select = "#2b2d31"
 
 #* Sucesso: salvo, encontrado.
-ok = "#87d787"
+ok = "#d4d6da"
 
 #* Aviso: harness não encontrado.
-warn = "#ffd75f"
+warn = "#ffffff"
 
 #* Erro: pasta ou tema inválidos.
-error = "#ff5f5f"
+error = "#ffffff"
+
+#* Linhas novas no diff.
+added = "#98c379"
+
+#* Linhas removidas no diff.
+removed = "#e06c75"
+
+#* Fundo das linhas novas no diff.
+added_line = "#22362a"
+
+#* Fundo do pedaço exato que é novo na linha.
+added_text = "#2c603c"
+
+#* Fundo das linhas removidas no diff.
+removed_line = "#402a2d"
+
+#* Fundo do pedaço exato que saiu da linha.
+removed_text = "#71373c"
+
+#* Código: palavras da linguagem (fn, class, const).
+keyword = "#569cd6"
+
+#* Código: palavras de controle (if, for, return, import).
+control = "#c586c0"
+
+#* Código: funções e seletores.
+function = "#dcdcaa"
+
+#* Código: textos.
+string = "#ce9178"
+
+#* Código: números.
+number = "#b5cea8"
+
+#* Código: comentários.
+comment = "#74a65e"
+
+#* Código: tipos e classes.
+type = "#4ec9b0"
+
+#* Código: variáveis e propriedades.
+variable = "#9cdcfe"
+
+#* Cores dos projetos no header: cada projeto fica com uma. O texto em cima delas usa a cor bg.
+project_1 = "#61afef"
+project_2 = "#e5c07b"
+project_3 = "#c678dd"
+project_4 = "#98c379"
+project_5 = "#e5946b"
+project_6 = "#56c8c0"
+project_7 = "#ef7fae"
+project_8 = "#c3c8d1"

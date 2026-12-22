@@ -1,0 +1,84 @@
+#? Tema ciano: escuro, ciano frio. Era a identidade antiga do devtator.
+#? Para criar o seu, copie este arquivo para ~/.config/devtator/themes/<nome>.toml,
+#? mude as cores e escolha o tema nas opções (F2). Cor que faltar usa a do tema devtator,
+#? ou a do devtator-claro se o seu fundo for claro.
+#? Formato: "#rrggbb". "default" usa a cor do terminal.
+
+#* Fundo. Só é pintado com a opção fundo = do tema. Também é a cor para onde a tela apaga atrás do menu.
+bg = "#11151a"
+
+#* Texto.
+fg = "#c9d1d9"
+
+#* Texto secundário: branch, dicas e perguntas.
+muted = "#7d8590"
+
+#* Bordas, divisórias e o contorno do logo.
+line = "#2f4a5a"
+
+#* Destaque: logo, letras grandes e a linha selecionada.
+accent = "#5fd7ff"
+
+#* Fundo da linha selecionada e do header.
+select = "#1f2a33"
+
+#* Sucesso: salvo, encontrado.
+ok = "#87d787"
+
+#* Aviso: harness não encontrado.
+warn = "#ffd75f"
+
+#* Erro: pasta ou tema inválidos.
+error = "#ff5f5f"
+
+#* Linhas novas no diff.
+added = "#87d787"
+
+#* Linhas removidas no diff.
+removed = "#ff5f5f"
+
+#* Fundo das linhas novas no diff.
+added_line = "#16302a"
+
+#* Fundo do pedaço exato que é novo na linha.
+added_text = "#1d5740"
+
+#* Fundo das linhas removidas no diff.
+removed_line = "#3a2029"
+
+#* Fundo do pedaço exato que saiu da linha.
+removed_text = "#682e39"
+
+#* Código: palavras da linguagem (fn, class, const).
+keyword = "#569cd6"
+
+#* Código: palavras de controle (if, for, return, import).
+control = "#c586c0"
+
+#* Código: funções e seletores.
+function = "#dcdcaa"
+
+#* Código: textos.
+string = "#ce9178"
+
+#* Código: números.
+number = "#b5cea8"
+
+#* Código: comentários.
+comment = "#6a9955"
+
+#* Código: tipos e classes.
+type = "#4ec9b0"
+
+#* Código: variáveis e propriedades.
+variable = "#9cdcfe"
+
+#* Cores dos projetos no header: cada projeto fica com uma. O texto em cima delas usa a cor bg.
+project_1 = "#61afef"
+project_2 = "#e5c07b"
+project_3 = "#c678dd"
+project_4 = "#98c379"
+project_5 = "#e5946b"
+project_6 = "#56c8c0"
+project_7 = "#ef7fae"
+project_8 = "#c3c8d1"

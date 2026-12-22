@@ -1,24 +1,25 @@
 #? Tema floresta: escuro calmo, verde-água.
 #? Para criar o seu, copie este arquivo para ~/.config/devtator/themes/<nome>.toml,
-#? mude as cores e escolha o tema nas opções (F2). Cor que faltar usa a do tema devtator.
+#? mude as cores e escolha o tema nas opções (F2). Cor que faltar usa a do tema devtator,
+#? ou a do devtator-claro se o seu fundo for claro.
 #? Formato: "#rrggbb". "default" usa a cor do terminal.
 
-#* Fundo. Só é pintado com a opção fundo = do tema.
+#* Fundo. Só é pintado com a opção fundo = do tema. Também é a cor para onde a tela apaga atrás do menu.
 bg = "#0f1714"
 
 #* Texto.
 fg = "#cfe0d6"
 
-#* Texto secundário: branch, contador e teclas.
+#* Texto secundário: branch, dicas e perguntas.
 muted = "#7d9a8b"
 
-#* Bordas e divisórias.
+#* Bordas, divisórias e o contorno do logo.
 line = "#2d5244"
 
-#* Letras que casaram na busca, marca da seleção e a seta da busca.
+#* Destaque: logo, letras grandes e a linha selecionada.
 accent = "#5fe3c0"
 
-#* Fundo da linha selecionada.
+#* Fundo da linha selecionada e do header.
 select = "#183329"
 
 #* Sucesso: salvo, encontrado.
@@ -29,3 +30,55 @@ warn = "#e6c35c"
 
 #* Erro: pasta ou tema inválidos.
 error = "#f07178"
+
+#* Linhas novas no diff.
+added = "#b5d86a"
+
+#* Linhas removidas no diff.
+removed = "#f07178"
+
+#* Fundo das linhas novas no diff.
+added_line = "#193424"
+
+#* Fundo do pedaço exato que é novo na linha.
+added_text = "#265c38"
+
+#* Fundo das linhas removidas no diff.
+removed_line = "#3c2226"
+
+#* Fundo do pedaço exato que saiu da linha.
+removed_text = "#6a3138"
+
+#* Código: palavras da linguagem (fn, class, const).
+keyword = "#74b9e6"
+
+#* Código: palavras de controle (if, for, return, import).
+control = "#cba0e6"
+
+#* Código: funções e seletores.
+function = "#e8d88c"
+
+#* Código: textos.
+string = "#dfa97f"
+
+#* Código: números.
+number = "#b5d86a"
+
+#* Código: comentários.
+comment = "#6f9a82"
+
+#* Código: tipos e classes.
+type = "#5fe3c0"
+
+#* Código: variáveis e propriedades.
+variable = "#aadcea"
+
+#* Cores dos projetos no header: cada projeto fica com uma. O texto em cima delas usa a cor bg.
+project_1 = "#61afef"
+project_2 = "#e5c07b"
+project_3 = "#c678dd"
+project_4 = "#98c379"
+project_5 = "#e5946b"
+project_6 = "#56c8c0"
+project_7 = "#ef7fae"
+project_8 = "#c3c8d1"

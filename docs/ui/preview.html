@@ -1,351 +1,667 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>devtator UI v3</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+<title>devtator UI v18</title>
+<meta name="claude:search" content="Prévia interativa das telas do devtator, um launcher de terminal para abrir projetos com um assistente de IA. Percorre o caminho todo pelo teclado: primeira vez, busca de pastas, sessão do Claude com o header e o git diff ao lado, e o menu com options, help e quit. Preto e branco, em grade de caracteres, no espírito do btop.">
 <style>
-:root{--page:#ecebe8;--card:#f7f6f4;--ink:#24231f;--soft:#66635b;--rule:#d6d3cc}
-*{box-sizing:border-box}
-body{margin:0;background:var(--page);color:var(--ink);font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
-main{max-width:1200px;margin:0 auto;padding:28px 16px 80px}
-h1{font-size:26px;margin:0 0 4px}
-h2{font-size:19px;margin:44px 0 10px;padding-top:14px;border-top:1px solid var(--rule)}
-h3{font-size:16px;margin:0 0 6px}
-p{margin:0 0 10px;max-width:74ch}
-.soft{color:var(--soft)}
-.bar{position:sticky;top:0;z-index:5;background:var(--page);padding:10px 0;border-bottom:1px solid var(--rule);display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:13px}
-.bar button,.th{font:inherit;font-size:13px;padding:4px 10px;border:1px solid var(--rule);background:var(--card);color:var(--ink);border-radius:6px;cursor:pointer}
-.bar button[aria-pressed=true]{border-color:var(--ink);font-weight:600}
-.dir{display:flex;gap:24px;flex-wrap:wrap;align-items:flex-start;margin:18px 0 30px}
-.dir .txt{flex:1 1 280px}
-.tag{display:inline-block;font-size:12px;padding:1px 8px;border-radius:10px;background:var(--ink);color:var(--page);margin-left:6px;vertical-align:2px}
-.grid{display:flex;flex-wrap:wrap;gap:28px;align-items:flex-start}
-figure{margin:0;max-width:100%}
-figcaption{font-size:13px;color:var(--soft);margin-top:6px;max-width:660px}
-/* janela do terminal: o cromo é do sistema, a grade é o terminal */
-.win{display:inline-block;max-width:100%;overflow-x:auto;border:1px solid #00000033;border-radius:8px;background:#2a2a2a;vertical-align:top}
-.win .tb{font:12px system-ui,sans-serif;color:#b8b8b8;padding:4px 10px;white-space:nowrap}
-pre.t{margin:0;padding:6px 8px;background:var(--bg);color:var(--fg);font:13px/1.22 "JetBrains Mono",ui-monospace,"DejaVu Sans Mono","Cascadia Mono",Menlo,Consolas,monospace;white-space:pre}
-.f{color:var(--fg)}.b{color:var(--fg);font-weight:700}.m{color:var(--muted)}.l{color:var(--line)}
-.a{color:var(--accent)}.A{color:var(--accent);font-weight:700}
-.o{color:var(--ok)}.w{color:var(--warn)}.e{color:var(--error)}
-.s{background:var(--select)}.cur{background:var(--fg)}
-/* temas */
-.themes{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
-.th{display:block;text-align:left;padding:12px;border-radius:8px;width:100%}
-.th[aria-pressed=true]{outline:2px solid var(--ink)}
-.sw{display:grid;grid-template-columns:18px 1fr auto;gap:2px 8px;align-items:center;font-size:12px;margin-top:8px}
-.sw i{width:16px;height:16px;border-radius:3px;border:1px solid #0003}
-.sw code{font-size:11px;color:var(--soft)}
-pre.toml{background:var(--card);border:1px solid var(--rule);border-radius:6px;padding:10px 12px;font:12.5px/1.5 ui-monospace,Menlo,Consolas,monospace;overflow-x:auto}
-table{border-collapse:collapse;width:100%;font-size:14px;background:var(--card)}
-th,td{border:1px solid var(--rule);padding:6px 10px;text-align:left;vertical-align:top}
-th{background:var(--page)}
-.wrap{overflow-x:auto}
+/* a fonte do terminal: a do sistema quando existe, senão baixa a mesma */
+@font-face{font-family:"DejaVu Mono";src:local("DejaVu Sans Mono"),url(https://cdn.jsdelivr.net/npm/dejavu-fonts-ttf@2.37.3/ttf/DejaVuSansMono.ttf);font-weight:400}
+@font-face{font-family:"DejaVu Mono";src:local("DejaVu Sans Mono Bold"),url(https://cdn.jsdelivr.net/npm/dejavu-fonts-ttf@2.37.3/ttf/DejaVuSansMono-Bold.ttf);font-weight:700}
+@font-face{font-family:"DejaVu Mono";src:local("DejaVu Sans Mono Bold Oblique"),url(https://cdn.jsdelivr.net/npm/dejavu-fonts-ttf@2.37.3/ttf/DejaVuSansMono-BoldOblique.ttf);font-weight:700;font-style:italic}
+:root{color-scheme:dark;--bg:#121315;--term:#1e1f22;--ink:#f2f3f5;--soft:#a3a7ae;--rule:#3a3d42}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "DejaVu Mono","DejaVu Sans Mono",monospace}
+main{max-width:1240px;margin:0 auto;padding:28px 16px 64px}
+h1{font-size:32px;line-height:1.05;margin:0 0 10px}
+h2{font-size:20px;margin:44px 0 12px}
+p{margin:0 0 12px;max-width:68ch;color:var(--soft)}
+p b,td b{color:var(--ink)}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 12px}
+button{font:inherit;font-size:14px;min-height:44px;padding:0 14px;background:none;color:var(--ink);border:1px solid var(--rule);cursor:pointer}
+button:hover{border-color:var(--ink)}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button:focus-visible,#t:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+.gap{flex:1}
+#win{border:1px solid var(--rule);background:var(--term)}
+#title{font-size:13px;text-align:center;color:var(--soft);padding:6px;border-bottom:1px solid var(--rule);background:#17181a}
+#t{display:block;margin:0 auto;cursor:default;touch-action:pan-y}
+#say{min-height:3.2em;margin-top:12px;color:var(--ink)}
+table{border-collapse:collapse;width:100%;font-size:14px}
+td{border-top:1px solid var(--rule);padding:10px 12px 10px 0;vertical-align:top;color:var(--soft)}
+td:first-child{color:var(--ink);white-space:nowrap;padding-right:24px}
+@media(max-width:600px){td{display:block;padding:10px 0 0}td+td{border:0;padding:0 0 10px}}
 </style>
 </head>
 <body>
 <main>
-<h1>devtator: propostas de layout</h1>
-<p class="soft">Quatro direções para a tela de busca, mais os detalhes da recomendada. Tudo é grade de caracteres, com bordas e símbolos que um terminal desenha e que o ratatui implementa. Troque o tema na barra abaixo: todas as telas mudam de cor juntas.</p>
-
-<div class="bar" id="bar"><span class="soft">Tema:</span></div>
-
-<h2>1. Direções para a tela de busca</h2>
-<p>Todas no mesmo estado: acabou de abrir em <code>/var/www</code>, sem filtro, 17 pastas, 3 recentes no topo.</p>
-
-<div class="dir"><div id="dA"></div><div class="txt">
-  <h3>A. Paleta <span class="tag">recomendada</span></h3>
-  <p>Uma caixa só, no alto e no centro, como o quick-open (Ctrl+P) do VS Code. Do btop vem a borda arredondada com o caminho atual embutido no título e o harness no canto direito.</p>
-  <p>Só existe um campo e uma lista, então nunca há dúvida sobre onde está o foco. As teclas ficam numa linha de texto embaixo da caixa, sem botões.</p>
-</div></div>
-
-<div class="dir"><div id="dB"></div><div class="txt">
-  <h3>B. Lista limpa</h3>
-  <p>Sem caixa: caminho e busca na primeira linha, a lista, e uma linha de status no rodapé, como um vim ou btop sem bordas e a lista enxuta de sessões do Orca.</p>
-  <p>É a mais densa e a mais calma. Em troca, parece mais um comando do que um app, e a cor tem menos onde aparecer.</p>
-</div></div>
-
-<div class="dir"><div id="dC"></div><div class="txt">
-  <h3>C. Dois painéis</h3>
-  <p>Um traço vertical, como a divisão do Terminator, separa a lista do detalhe da pasta selecionada: branch, quando abriu, estado do git e subpastas.</p>
-  <p>Ajuda a decidir antes de entrar na pasta, mas é a direção com mais coisa na tela. Em 60 colunas o painel da direita precisa sumir.</p>
-</div></div>
-
-<div class="dir"><div id="dD"></div><div class="txt">
-  <h3>D. Na linha</h3>
-  <p>Não toma a tela: desenha 8 linhas logo abaixo do <code>dev</code> que você digitou e some quando o harness abre (no ratatui, <code>Viewport::Inline</code>). O histórico do shell continua visível acima.</p>
-  <p>Parece parte do shell, com o jeito de quick-open do VS Code. Com poucas linhas, mostra pouco da lista de uma vez.</p>
-</div></div>
-
-<h2>2. Direção A em detalhe</h2>
-<div class="grid">
-  <figure><div id="rFilter"></div><figcaption><b>Filtrando.</b> Digitou <code>lo</code>: as letras que casaram ficam em destaque, o contador mostra 4 / 17 e as recentes continuam no topo.</figcaption></figure>
-  <figure><div id="rEmpty"></div><figcaption><b>Pasta sem subpastas.</b> Entrou em <code>notas</code> com →. A lista diz o que fazer: Enter abre ali mesmo, ← volta.</figcaption></figure>
-  <figure><div id="rNone"></div><figcaption><b>Nada encontrado.</b> O filtro não casou com nada. A mensagem diz como sair do estado.</figcaption></figure>
+<h1>Telas do devtator</h1>
+<p>Clique no terminal e siga pelo teclado, do começo ao fim: configurar, buscar, abrir o Claude, ver o diff, usar o terminal e chamar o menu. As pastas e a conversa são só exemplos.</p>
+<div class="bar">
+  <button id="s-inicio" aria-pressed="true">Primeira vez</button>
+  <button id="s-lista" aria-pressed="false">Busca</button>
+  <button id="s-claude" aria-pressed="false">Dentro do Claude</button>
+  <span class="gap"></span>
+  <button id="k-f4">Terminal</button>
+  <button id="k-f3">Diff</button>
+  <button id="k-f2">Menu</button>
 </div>
+<div id="win"><div id="title"></div><canvas id="t" tabindex="0" role="img" aria-label="Terminal com as telas do devtator: primeira vez, busca, sessão do Claude com diff e terminal, e menu"></canvas></div>
+<p id="say" aria-live="polite"></p>
 
-<h3 style="margin-top:28px">Opções (F2) e primeiro uso</h3>
-<p>Mesma caixa, mesma linguagem. Cada mudança é salva na hora, e o canto da borda confirma com "salvo". Não há passo de salvar nem assistente: o primeiro uso é esta tela com os padrões preenchidos e uma frase de abertura. As opções visuais são de cor (tema e fundo), mais uma só de forma (cantos).</p>
-<div class="grid">
-  <figure><div id="rOpts"></div><figcaption><b>Opções.</b> ←→ troca o valor e aplica na hora (o tema recolore a tela enquanto você troca). A ajuda embaixo é a descrição da opção selecionada, o mesmo texto do <code>config.toml</code>.</figcaption></figure>
-  <figure><div id="rFirst"></div><figcaption><b>Primeiro uso.</b> A mesma tela, com o foco na pasta base e o harness encontrado no PATH já escolhido. Esc começa a usar.</figcaption></figure>
-</div>
+<h2>Primeira vez</h2>
+<table>
+<tr><td>Uma frase</td><td>Em vez de dez opções, a tela pergunta só o que importa: <b>onde ficam os projetos</b> e <b>com o que abrir</b>. O resto começa no padrão e fica em options.</td></tr>
+<tr><td>Caminho</td><td>Você digita direto. O final aparece apagado como sugestão, e <b>Tab</b> completa. Embaixo, a tela diz se a pasta existe.</td></tr>
+<tr><td>Assistente</td><td><b>← →</b> troca. A linha de baixo diz se ele está instalado e se pede permissão antes de agir. O padrão é pedir; abrir sem pedir é uma escolha em options.</td></tr>
+</table>
 
-<h3 style="margin-top:28px">Terminal estreito e largo</h3>
-<p>A caixa tem largura máxima e fica centrada. Em 60 colunas ela ocupa a largura toda, some a coluna "quando" e a linha de teclas encurta. Em 120+ colunas ela não estica: sobra margem, como no VS Code. O exemplo largo mostra também um aviso.</p>
-<div class="grid">
-  <figure><div id="rNarrow"></div><figcaption><b>60 colunas.</b></figcaption></figure>
-  <figure><div id="rWide"></div><figcaption><b>128 colunas</b>, com o harness <code>codex</code> ausente: o nome fica na cor de aviso e uma linha explica o que fazer.</figcaption></figure>
-</div>
+<h2>Busca</h2>
+<table>
+<tr><td>Campo</td><td>Uma linha normal, sem letra grande. Em cima ficam o nome e a pasta onde você está.</td></tr>
+<tr><td>Foco</td><td>A pasta escolhida fica branca e as outras escurecem conforme se afastam dela. As letras encontradas ficam sublinhadas.</td></tr>
+<tr><td>Continuar</td><td>As 3 últimas conversas do Claude, com o nome, a pasta e há quanto tempo. <b>Enter</b> ou um clique volta para a mesma conversa. A última já vem escolhida. Ao digitar ou entrar numa pasta, elas somem. As que estão abertas em outra janela não aparecem.</td></tr>
+<tr><td>Mouse</td><td>O clique abre a conversa ou a pasta e a roda move a seleção. Para selecionar texto, use <b>Shift</b>.</td></tr>
+</table>
 
-<h2>3. Temas</h2>
-<p>Nove papéis de cor, iguais em todos os temas. Clique num tema para aplicar. O arquivo TOML do tema ativo aparece embaixo, no formato que a pessoa edita à mão.</p>
-<div class="themes" id="themes"></div>
-<pre class="toml" id="toml"></pre>
-
-<h2>4. Comparação</h2>
-<div class="wrap"><table>
-<tr><th>Direção</th><th>Clareza à primeira vista</th><th>Densidade de informação</th><th>Familiaridade</th><th>Em 60 colunas</th></tr>
-<tr><td><b>A. Paleta</b></td><td>Alta: um quadro, um campo, um foco</td><td>Média: 10 a 14 pastas visíveis</td><td>Alta: Ctrl+P do VS Code, borda do btop</td><td>Boa: a caixa ocupa a largura</td></tr>
-<tr><td><b>B. Lista limpa</b></td><td>Alta, mas o campo de busca se confunde com o resto</td><td>Alta: a tela inteira é lista</td><td>Média: barra de status de vim/btop</td><td>Ótima</td></tr>
-<tr><td><b>C. Dois painéis</b></td><td>Média: dois lugares para olhar</td><td>Alta, porém espalhada</td><td>Média: painéis do Terminator</td><td>Ruim: o painel da direita some</td></tr>
-<tr><td><b>D. Na linha</b></td><td>Alta</td><td>Baixa: 6 pastas por vez</td><td>Alta para quem vive no shell</td><td>Ótima</td></tr>
-</table></div>
-<p style="margin-top:14px"><b>Recomendo A, Paleta.</b> É a única em que o foco é óbvio sem ler nada: um quadro com o campo no topo e a lista embaixo, que é exatamente o que a tela faz. Mantém a beleza do btop onde ela custa pouco (borda arredondada, título na borda, cor) e troca as três caixas e os botões por uma caixa e uma linha de teclas. Quem usa VS Code já sabe usar. Ela também se adapta com uma regra só, a largura máxima da caixa, de 60 a 120+ colunas. B fica em segundo lugar, se a prioridade for densidade.</p>
-<p class="soft">Notas para o ratatui: a caixa é um <code>Block</code> com <code>BorderType::Rounded</code>, título à esquerda e outro alinhado à direita. A divisória <code>├─┤</code> é escrita no buffer sobre a borda. O cursor é o do terminal (<code>set_cursor_position</code>). A barra <code>▌</code> e o fundo da seleção são estilo da linha.</p>
+<h2>Dentro do Claude</h2>
+<table>
+<tr><td>Header</td><td>À esquerda, a etiqueta do projeto e a branch. À direita, os botões. O que está à vista fica branco.</td></tr>
+<tr><td>Cor do projeto</td><td>Cada projeto ganha uma cor na primeira vez e fica com ela em qualquer janela. Clicar na etiqueta troca.</td></tr>
+<tr><td>terminal</td><td>Clique ou <b>F4</b>: abre o seu shell na pasta do projeto, já com o teclado nele. De novo, esconde sem fechar: o que estava rodando continua, e um ponto verde no botão avisa. <b>exit</b> fecha de vez.</td></tr>
+<tr><td>Diff e terminal</td><td>Os dois dividem o lado direito, sem mudar o tamanho do Claude. A barra entre eles ajusta. Nas pontas ela para embaixo do header ou no rodapé, sempre à vista para puxar de volta.</td></tr>
+<tr><td>diff</td><td>Clique ou <b>F3</b>: divide a tela na metade. Em cima, os arquivos que mudaram desde o último commit. Embaixo, <b>o arquivo escolhido inteiro</b>, com as mudanças no lugar delas e o código colorido. A roda do mouse rola, um clique na lista troca de arquivo e as marcas na barra de rolagem mostram onde estão as mudanças.</td></tr>
+<tr><td>Trecho exato</td><td>A linha que mudou fica verde ou vermelha, e o pedaço que mudou nela fica com um fundo mais forte.</td></tr>
+<tr><td>Lateral</td><td>Em <b>F2</b>, options, modo. O arquivo antigo fica à esquerda e o novo à direita, com cada linha na altura da que ela era. O riscado mostra onde um lado não tem linha. Precisa de 70 colunas: se faltar, o painel cresce, ou ocupa a tela toda.</td></tr>
+<tr><td>Cores</td><td>Go, PHP, Rust, YAML, Python, Dart, JSON, TypeScript, JavaScript, CSS, SCSS, HTML e Vue. Outros arquivos aparecem só com o verde e o vermelho.</td></tr>
+<tr><td>Divisão</td><td>Arraste a linha do meio para ajustar. Dois cliques voltam à metade. O mesmo vale para a barra do terminal.</td></tr>
+<tr><td>Teclado</td><td><b>F5</b> ou um clique troca entre o Claude e o terminal. O cursor aceso mostra quem está com ele. O diff só usa o mouse.</td></tr>
+<tr><td>F2 abre o menu</td><td>O Claude já usa <b>Esc</b> para interromper uma resposta e <b>Esc Esc</b> para voltar no histórico, então essa tecla continua dele. Na busca, <b>Esc</b> abre o menu.</td></tr>
+<tr><td>Menu</td><td><b>options</b> abre as opções, <b>help</b> mostra as teclas e <b>quit</b> fecha tudo e volta para o shell.</td></tr>
+</table>
 </main>
-
 <script>
-// Temas: nove papéis, os mesmos nomes do TOML.
-const ROLES = [
-  ['bg', 'fundo'],
-  ['fg', 'texto'],
-  ['muted', 'texto secundário: branch, contador, teclas'],
-  ['line', 'bordas e divisórias'],
-  ['accent', 'letras que casaram, seleção, cursor de busca'],
-  ['select', 'fundo da linha selecionada'],
-  ['ok', 'sucesso: salvo, encontrado'],
-  ['warn', 'aviso: harness ausente'],
-  ['error', 'erro: tema inválido']
-];
-const T = {
-  'devtator':      {d:'Escuro, ciano frio. A identidade atual.', bg:'#11151a',fg:'#c9d1d9',muted:'#7d8590',line:'#2f4a5a',accent:'#5fd7ff',select:'#1f2a33',ok:'#87d787',warn:'#ffd75f',error:'#ff5f5f'},
-  'devtator-claro':{d:'Claro, azul de editor.', bg:'#f6f8fa',fg:'#1f2328',muted:'#59636e',line:'#b6c6d6',accent:'#0969da',select:'#dbe9f9',ok:'#1a7f37',warn:'#9a6700',error:'#cf222e'},
-  'brasa':         {d:'Escuro quente, âmbar sobre marrom.', bg:'#1a1512',fg:'#e8dccb',muted:'#9a8a77',line:'#5a4232',accent:'#ff9e4a',select:'#33261c',ok:'#a6c46a',warn:'#f2c14e',error:'#ef5f4f'},
-  'floresta':      {d:'Escuro calmo, verde-água.', bg:'#0f1714',fg:'#cfe0d6',muted:'#7d9a8b',line:'#2d5244',accent:'#5fe3c0',select:'#183329',ok:'#b5d86a',warn:'#e6c35c',error:'#f07178'},
-  'papel':         {d:'Claro sépia, tinta cor de tijolo.', bg:'#f4efe4',fg:'#2b2620',muted:'#6b604f',line:'#cbbd9f',accent:'#b4451f',select:'#e6d9bf',ok:'#4f7a28',warn:'#8a6100',error:'#b3261e'},
-  'meia-noite':    {d:'Escuro roxo, o mais próximo do btop.', bg:'#14121f',fg:'#d6d3f0',muted:'#8d88ad',line:'#4a3f72',accent:'#c792ff',select:'#2a2440',ok:'#8ee6a0',warn:'#ffcb6b',error:'#ff6e8a'}
-};
+{
+const BG='#1e1f22', FG='#d4d6da', WHITE='#f2f3f5', MUTED='#8a8e96', LINE='#5c6068', BAR='#2b2d31';
+const BLUE='#61afef', ORANGE='#d97757', GREEN='#98c379', RED='#e06c75';
+const LOGO=[
+'██████╗ ███████╗██╗   ██╗████████╗ █████╗ ████████╗ ██████╗ ██████╗ ',
+'██╔══██╗██╔════╝██║   ██║╚══██╔══╝██╔══██╗╚══██╔══╝██╔═══██╗██╔══██╗',
+'██║  ██║█████╗  ██║   ██║   ██║   ███████║   ██║   ██║   ██║██████╔╝',
+'██║  ██║██╔══╝  ╚██╗ ██╔╝   ██║   ██╔══██║   ██║   ██║   ██║██╔══██╗',
+'██████╔╝███████╗ ╚████╔╝    ██║   ██║  ██║   ██║   ╚██████╔╝██║  ██║',
+'╚═════╝ ╚══════╝  ╚═══╝     ╚═╝   ╚═╝  ╚═╝   ╚═╝    ╚═════╝ ╚═╝  ╚═╝'];
+const FADE=['#ffffff','#e4e5e8','#c3c5ca','#9b9ea5','#74777e'];
+const EYE=55; // coluna do cursor dentro do O
+// letras pequenas de 3 linhas, no traço do btop
+const F={A:'╔═╗|╠═╣|╩ ╩',B:'╔╗ |╠╩╗|╚═╝',C:'╔═╗|║  |╚═╝',D:'╦═╗|║ ║|╩═╝',E:'╔═╗|║╣ |╚═╝',F:'╔═╗|╠╣ |╚  ',G:'╔═╗|║ ╦|╚═╝',H:'╦ ╦|╠═╣|╩ ╩',I:'╦|║|╩',
+ J:' ╦| ║|╚╝',K:'╦╔═|╠╩╗|╩ ╩',L:'╦  |║  |╩═╝',M:'╔╦╗|║║║|╩ ╩',N:'╔╗╔|║║║|╝╚╝',O:'╔═╗|║ ║|╚═╝',P:'╔═╗|╠═╝|╩  ',Q:'╔═╗ |║═╬╗|╚═╝╚',R:'╦═╗|╠╦╝|╩╚═',S:'╔═╗|╚═╗|╚═╝',
+ T:'╔╦╗| ║ | ╩ ',U:'╦ ╦|║ ║|╚═╝',V:'╦  ╦|╚╗╔╝| ╚╝ ',W:'╦ ╦|║║║|╚╩╝',X:'═╗ ╦|╔╩╦╝|╩ ╚═',Y:'╦ ╦|╚╦╝| ╩ ',Z:'╔═╗|╔═╝|╚═╝',0:'╔═╗|║ ║|╚═╝',1:'╗|║|╩',2:'╔═╗|╔═╝|╚═╝',
+ 3:'╔═╗| ═╣|╚═╝',4:'╦ ╦|╚═╣|  ╩',5:'╔═╗|╚═╗|╚═╝',6:'╔═╗|╠═╗|╚═╝',7:'═╗| ║| ╩',8:'╔═╗|╠═╣|╚═╝',9:'╔═╗|╚═╣|╚═╝','-':'  |══|  ',_:'  |  |══','.':' | |▄',' ':'  |  |  '};
+const word=w=>[0,1,2].map(r=>[...w.toUpperCase()].map(c=>(F[c]||F['-']).split('|')[r]).join(' '));
+const D2S={'╔':'┌','╗':'┐','╚':'└','╝':'┘','═':'─','║':'│','╠':'├','╣':'┤','╦':'┬','╩':'┴','╬':'┼'};
+const thin=s=>[...s].map(c=>D2S[c]||c).join('');
+const ARMS={'─':'lr','│':'ud','┃':'ud','┌':'rd','┐':'ld','└':'ru','┘':'lu','├':'udr','┤':'udl','┬':'lrd','┴':'lru','┼':'lrud'};
+const DBL=Object.fromEntries(Object.entries(D2S).map(([d,s])=>[d,ARMS[s]]));
 
-// Grade: uma linha é uma lista de trechos {t: texto, c: classe de cor}.
-const S = (t, c = 'f') => ({t: String(t), c});
-const sp = n => S(' '.repeat(Math.max(0, n)), '');
-const len = segs => segs.reduce((n, s) => n + [...s.t].length, 0);
-const pad = (s, n) => { const c = [...s]; return c.length > n ? c.slice(0, n - 1).join('') + '…' : s + ' '.repeat(n - c.length); };
-function fit(segs, w) { // corta com … ou completa com espaços até w colunas
-  const out = []; let n = 0;
-  for (const s of segs) {
-    const ch = [...s.t];
-    if (n + ch.length > w) { const k = w - n; if (k > 0) out.push(S(ch.slice(0, k - 1).join('') + '…', s.c)); n = w; break; }
-    out.push(s); n += ch.length;
+const cv=document.getElementById('t'), cx=cv.getContext('2d'), win=document.getElementById('win');
+const say=document.getElementById('say'), title=document.getElementById('title');
+const still=matchMedia('(prefers-reduced-motion:reduce)').matches;
+let cols=90, rows=33, cw=8, ch=18, fs=14, g=[], hits=[];
+let scene='inicio', menu=null, sel=0, k=0, eye=true, stopped=false;
+// pastas de exemplo: [nome, branch] ou [nome, '', subpastas]
+const TREE=[['blog','main'],['cliente','',[['api','main'],['infra','main'],['loja','main'],['portal','develop']]],['dotfiles','main'],['estudos','',[['ia','main'],['rust','main']]],['landing','develop'],['loja-antiga','main'],['notas',''],['painel','feat/login'],['portfolio','main'],['receitas','main'],['scripts',''],['site-evento','develop'],['testes-carga','main'],['utilitarios',''],['vitrine','main'],['wiki','main']];
+const KNOWN=['/var/www','/home/voce/projetos','/home/voce/dev'], HARN=['Claude Code','Codex','Kiro'];
+const HIST=[
+ {t:'Cálculo do frete por faixa de CEP',p:'cliente/loja',b:'main',a:'há 5 min',c:[['>','o frete tem que usar a faixa do CEP, no projeto todo'],['●','Pronto. A API, o site e o app usam a mesma faixa, e um CEP sem entrega mostra erro em vez de cobrar errado.']]},
+ {t:'Login com código por e-mail',p:'painel',b:'feat/login',a:'há 2 h',c:[['>','quero entrar com um código por e-mail, sem senha'],['●','O código chega e vale por 10 minutos. Falta a tela de reenviar. Continuo por ela?']]},
+ {t:'Página do evento no celular',p:'site-evento',b:'develop',a:'ontem',c:[['>','no celular o botão de inscrição some'],['●','Achei: ele ficava atrás do rodapé. Corrigi e testei em três tamanhos de tela.']]},
+ {t:'Relatório de vendas do mês',p:'cliente/api',b:'main',a:'há 3 dias',c:[['>','o relatório do mês está somando devolução como venda'],['●','Corrigido. As devoluções agora entram numa linha separada.']]}];
+let talk=null;
+const nh=()=>q||cwd?0:Math.min(3,HIST.length);
+let q='', cwd=null, row=0, proj='cliente/loja', branch='main', field=0, path='/var/www', harn=0;
+
+const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+function dim(h,k){ // vira cinza e se aproxima do fundo
+  if(!k) return h;
+  const c=rgb(h), b=rgb(BG), y=.3*c[0]+.59*c[1]+.11*c[2];
+  return 'rgb('+c.map((v,i)=>Math.round((v+(y-v)*k)*(1-.76*k)+b[i]*.76*k))+')';
+}
+const clear=()=>{g=Array.from({length:rows},()=>Array.from({length:cols},()=>({c:' ',f:FG,b:null,w:0,i:0,u:0})));hits=[]};
+let L0=0,L1=1e9; // limites do painel que está sendo desenhado
+function put(x,y,s,f=FG,o={}){[...s].forEach((c,j)=>{if(x+j<L0||x+j>=L1)return;const q=g[y]?.[x+j];if(q)Object.assign(q,{c,f,b:o.b??q.b,w:o.w||0,i:o.i||0,u:o.u||0})})}
+function blank(x,y,w,h){for(let r=0;r<h;r++)for(let c=0;c<w;c++){const q=g[y+r]?.[x+c];if(q)Object.assign(q,{c:' ',b:null,u:0})}}
+const cen=n=>Math.max(0,Math.floor((cols-n)/2));
+function box(x,y,w,h,t){
+  blank(x,y,w,h);
+  put(x,y,'┌'+'─'.repeat(w-2)+'┐',LINE);put(x,y+h-1,'└'+'─'.repeat(w-2)+'┘',LINE);
+  for(let r=1;r<h-1;r++){put(x,y+r,'│',LINE);put(x+w-1,y+r,'│',LINE)}
+  put(x+2,y,' '+t+' ',WHITE,{w:1});
+}
+
+let term=false, focus='claude', hsp=.5, pr=0; // terminal aberto, quem tem o teclado, altura da barra e fim do painel do diff
+let diff=false, split=.5, top=-1, inp='', drag=false, hot=null;
+let lat=false, word1=true, color=true, file=0, ltop=0, last=0, vis=[], osel=0;
+const CHIP='#3a3d42';
+// fundo das linhas mudadas e do trecho exato, e cores do código (tema devtator)
+const BACK={'+':['#22362a','#2c603c'],'-':['#402a2d','#71373c']};
+const KW='#569cd6', CTL='#c586c0', FN='#dcdcaa', STR='#ce9178', NUM='#b5cea8', COM='#74a65e', TYP='#4ec9b0', VAR='#9cdcfe', PUN=FG;
+const FILES=[
+{n:"api/main.go",s:" package main\n \n import (\n     \"encoding/json\"\n+    \"errors\"\n     \"log\"\n     \"net/http\"\n )\n \n // Pedido é o que a loja envia para calcular o frete.\n type Pedido struct {\n     CEP  string  `json:\"cep\"`\n     Peso float64 `json:\"peso\"`\n }\n \n-var porQuilo = 1.2\n+var errSemEntrega = errors.New(\"CEP sem entrega\")\n \n-func calcula(p Pedido) float64 {\n-    return p.Peso * porQuilo\n+func calcula(p Pedido) (float64, error) {\n+    faixa := faixaDoCep(p.CEP)\n+    if faixa == nil {\n+        return 0, errSemEntrega\n+    }\n+    return p.Peso * faixa.Valor, nil\n }\n \n func frete(w http.ResponseWriter, r *http.Request) {\n     var p Pedido\n     if err := json.NewDecoder(r.Body).Decode(&p); err != nil {\n-        http.Error(w, \"pedido inválido\", 400)\n+        http.Error(w, \"pedido inválido\", http.StatusBadRequest)\n         return\n     }\n-    json.NewEncoder(w).Encode(calcula(p))\n+    valor, err := calcula(p)\n+    if err != nil {\n+        http.Error(w, err.Error(), http.StatusNotFound)\n+        return\n+    }\n+    json.NewEncoder(w).Encode(valor)\n }\n \n func main() {\n     http.HandleFunc(\"/frete\", frete)\n-    log.Println(\"ouvindo na porta 8080\")\n-    log.Fatal(http.ListenAndServe(\":8080\", nil))\n+    log.Println(\"ouvindo na porta 9090\")\n+    log.Fatal(http.ListenAndServe(\":9090\", nil))\n }"},
+{n:"app/Frete.php",s:" <?php\n \n namespace App\\Servicos;\n \n use App\\Models\\Faixa;\n \n /** Calcula o valor do envio. */\n class Frete\n {\n-    private float $porQuilo = 1.2;\n+    public function __construct(private Faixa $faixas) {}\n \n-    public function calcula(float $peso): float\n+    public function calcula(string $cep, float $peso): float\n     {\n-        return $peso * $this->porQuilo;\n+        $faixa = $this->faixas->doCep($cep);\n+        if ($faixa === null) {\n+            throw new SemEntrega(\"CEP $cep sem entrega\");\n+        }\n+        return round($peso * $faixa->valor, 2);\n     }\n \n     // Compra grande não paga envio\n     public function gratis(float $total): bool\n     {\n-        return $total > 200;\n+        return $total >= 250;\n     }\n }"},
+{n:"cli/src/main.rs",s:" use std::process::ExitCode;\n \n /// Uma faixa de CEP e o valor por quilo.\n struct Faixa {\n     ate: u32,\n-    valor: f32,\n+    valor: f64,\n }\n \n-const FAIXAS: [Faixa; 1] = [Faixa { ate: 99999, valor: 1.2 }];\n+const FAIXAS: [Faixa; 2] = [Faixa { ate: 39999, valor: 1.2 }, Faixa { ate: 99999, valor: 2.5 }];\n \n fn main() -> ExitCode {\n     let Some(cep) = std::env::args().nth(1) else {\n         eprintln!(\"uso: frete <cep>\");\n         return ExitCode::FAILURE;\n     };\n-    let n: u32 = cep[..5].parse().unwrap();\n+    let Ok(n) = cep.chars().take(5).collect::<String>().parse::<u32>() else {\n+        eprintln!(\"CEP inválido: {cep}\");\n+        return ExitCode::FAILURE;\n+    };\n     match FAIXAS.iter().find(|f| n <= f.ate) {\n         Some(f) => println!(\"{:.2} por quilo\", f.valor),\n         None => println!(\"sem entrega\"),\n     }\n     ExitCode::SUCCESS\n }"},
+{n:"config/deploy.yaml",s:" # Publicação da API de frete\n name: frete-api\n-replicas: 1\n+replicas: 3\n image:\n   repo: registry.exemplo/frete\n-  tag: \"1.4.0\"\n+  tag: \"1.5.0\"\n ports:\n-  - 8080\n+  - 9090\n env:\n   LOG_LEVEL: info\n+  FAIXAS: /etc/frete/faixas.json\n health:\n   path: /saude\n-  enabled: false\n+  enabled: true\n+  timeout: 5"},
+{n:"jobs/relatorio.py",s:" \"\"\"Resumo diário dos envios.\"\"\"\n from datetime import date\n import csv\n \n \n class Resumo:\n     def __init__(self, arquivo: str):\n         self.arquivo = arquivo\n \n-    def total(self):\n-        with open(self.arquivo) as f:\n-            return sum(float(l[\"valor\"]) for l in csv.DictReader(f))\n+    def total(self, dia: date) -> float:\n+        with open(self.arquivo, encoding=\"utf-8\") as f:\n+            linhas = csv.DictReader(f)\n+            return sum(float(l[\"valor\"]) for l in linhas if l[\"dia\"] == str(dia))\n \n \n if __name__ == \"__main__\":\n     # roda todo dia às 6h\n-    print(Resumo(\"envios.csv\").total())\n+    print(Resumo(\"envios.csv\").total(date.today()))"},
+{n:"mobile/lib/frete.dart",s:" import 'package:flutter/material.dart';\n \n class FreteCard extends StatelessWidget {\n-  const FreteCard({super.key, required this.valor});\n+  const FreteCard({super.key, required this.valor, this.prazo = 5});\n \n   final double valor;\n+  final int prazo;\n \n   @override\n   Widget build(BuildContext context) {\n     return Card(\n       child: ListTile(\n         title: const Text('Frete'),\n-        subtitle: Text('R$ $valor'),\n+        subtitle: Text('R$ ${valor.toStringAsFixed(2)} em $prazo dias'),\n       ),\n     );\n   }\n }"},
+{n:"package.json",s:" {\n   \"name\": \"loja\",\n-  \"version\": \"1.4.0\",\n+  \"version\": \"1.5.0\",\n   \"private\": true,\n   \"scripts\": {\n-    \"test\": \"vitest\"\n+    \"test\": \"vitest run\",\n+    \"lint\": \"eslint src\"\n   },\n   \"dependencies\": {\n     \"vue\": \"3.5.0\"\n   }\n }"},
+{n:"web/carrinho.ts",s:" import { frete } from './frete'\n \n interface Item {\n   nome: string\n   preco: number\n   peso: number\n+  quantos: number\n }\n \n const soma = (itens: Item[]) =>\n-  itens.reduce((t, i) => t + i.preco, 0)\n+  itens.reduce((t, i) => t + i.preco * i.quantos, 0)\n \n /* O CEP decide a faixa. */\n-export function total(carrinho: Item[]) {\n+export async function total(carrinho: Item[], cep: string) {\n   const itens = soma(carrinho)\n   if (itens >= 250) return itens\n-  const envio = frete(12)\n+  const envio = await frete(cep, 12)\n   return itens + envio\n }"},
+{n:"web/estilo.css",s:" /* Cartão do frete */\n :root {\n-  --destaque: #0a7d4b;\n+  --destaque: #0b8f56;\n }\n \n .frete {\n   display: grid;\n-  gap: 8px;\n-  padding: 12px;\n+  gap: 12px;\n+  padding: 12px 16px;\n   color: var(--destaque);\n }\n \n+@media (max-width: 600px) {\n+  .frete { padding: 8px; }\n+}"},
+{n:"web/index.html",s:" <!DOCTYPE html>\n <html lang=\"pt-BR\">\n <head>\n   <meta charset=\"utf-8\">\n-  <title>Loja<\/title>\n+  <title>Loja · Frete<\/title>\n   <link rel=\"stylesheet\" href=\"estilo.css\">\n <\/head>\n <body>\n   <\!-- o valor entra pelo script -->\n-  <div class=\"frete\" id=\"frete\"><\/div>\n+  <output class=\"frete\" id=\"frete\" aria-live=\"polite\"><\/output>\n   <script type=\"module\">\n     import { total } from './carrinho.ts'\n-    const valor = total(itens)\n+    const valor = await total(itens, '01310')\n     document.querySelector('#frete').textContent = valor\n   <\/script>\n <\/body>\n <\/html>"}];
+
+// ---- cores do código ----
+const set=s=>new Set(s.split(' '));
+const CTRL=set('if else for while return switch case default break continue try catch finally throw import from export await yield match loop in foreach elif except raise pass with as do use go defer select');
+const KEYS=set('function func fn def class struct interface enum type trait impl const let var mut static public private protected final new this self null nil true false None True False async extends implements abstract readonly package namespace late required override pub super lambda and or not is mod crate where');
+const TYPES=set('string number boolean int float float64 float32 bool str f64 f32 i32 u32 u64 usize double num dynamic any void');
+const FUNC=set('function func fn def'), CLASS=set('class struct interface enum type trait impl new extends implements namespace');
+function lines(){const out=[[]];return{out,push(s,c){s.split('\n').forEach((p,i)=>{if(i)out.push([]);if(p)out.at(-1).push([p,c])})}}}
+function code(src,lang,L=lines()){
+  let at=0,prev='',dot='';
+  const hash=lang==='py'||lang==='php', eat=r=>{r.lastIndex=at;const m=r.exec(src);if(m)at+=m[0].length;return m&&m[0]};
+  while(at<src.length){
+    let s;
+    if(s=eat(/\s+/y)){L.push(s,PUN);continue}
+    if((lang!=='py'&&lang!=='json'&&(s=eat(/\/\/.*|\/\*[\s\S]*?(?:\*\/|$)/y)))||(hash&&(s=eat(/#.*/y)))){L.push(s,COM);continue}
+    if(lang==='php'&&(s=eat(/<\?php|\?>/y))){L.push(s,KW);continue}
+    if(lang==='py'&&(s=eat(/"""[\s\S]*?(?:"""|$)/y))){L.push(s,STR);continue}
+    if(s=eat(lang==='rs'?/"(?:\\.|[^"\\])*"?|'(?:\\.|[^'\\])'/y:/"(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?|`(?:\\.|[^`\\])*`?/y)){
+      L.push(s,lang==='json'&&/^\s*:/.test(src.slice(at))?VAR:STR);prev=dot='';continue}
+    if(s=eat(/\d[\w.]*/y)){L.push(s,NUM);prev=dot='';continue}
+    if(s=eat(/[$@]?[A-Za-z_\u00c0-\u024f][\w\u00c0-\u024f]*!?/y)){
+      const call=/^(?:::<[^>]*>)?\(/.test(src.slice(at,at+30)),big=/^[A-Z]/.test(s)&&!/^[A-Z0-9_]{2,}$/.test(s);
+      const c=s[0]==='$'?VAR:s[0]==='@'?FN:dot?(call?FN:VAR):FUNC.has(prev)?FN:CLASS.has(prev)?TYP:CTRL.has(s)?CTL:KEYS.has(s)?KW:TYPES.has(s)?TYP:big?(call&&lang==='go'?FN:TYP):call||s.endsWith('!')?FN:VAR;
+      L.push(s,c);prev=s;dot='';continue}
+    s=src[at++];dot=s==='.'||s==='>'&&src[at-2]==='-'?s:'';if(!/[\s]/.test(s))prev='';L.push(s,PUN);
   }
-  if (n < w) out.push(sp(w - n));
+  return L.out;
+}
+function cssc(src,L=lines()){
+  let at=0,depth=0,val=false;const eat=r=>{r.lastIndex=at;const m=r.exec(src);if(m)at+=m[0].length;return m&&m[0]};
+  while(at<src.length){
+    let s;
+    if(s=eat(/\s+/y))L.push(s,PUN);
+    else if(s=eat(/\/\*[\s\S]*?(?:\*\/|$)/y))L.push(s,COM);
+    else if(s=eat(/"[^"\n]*"?|'[^'\n]*'?/y))L.push(s,STR);
+    else if(s=eat(/@[\w-]+/y)){L.push(s,CTL);s=eat(/[^{;]*/y);if(s)L.push(s,VAR)}
+    else if(s=eat(/[{}:;]/y)){if(s==='{')depth++;if(s==='}')depth--;val=depth>0&&s===':';L.push(s,PUN)}
+    else if(val&&(s=eat(/#[\da-f]+/yi)))L.push(s,STR);
+    else if(val&&(s=eat(/-?\d[\w.%]*/y)))L.push(s,NUM);
+    else if(s=eat(/[\w-]+/y))L.push(s,!depth?FN:!val?(s.startsWith('--')||/^\s*:/.test(src.slice(at))?VAR:FN):src[at]==='('?FN:s.startsWith('--')?VAR:STR);
+    else {s=src[at++];L.push(s,!depth?FN:PUN)}
+  }
+  return L.out;
+}
+function html(src){
+  const L=lines();let at=0;const eat=r=>{r.lastIndex=at;const m=r.exec(src);if(m)at+=m[0].length;return m&&m[0]};
+  while(at<src.length){
+    let s;
+    if(s=eat(/<!-[-][\s\S]*?(?:-->|$)/y))L.push(s,COM);
+    else if(s=eat(/<[!\/]?[\w-]+/y)){
+      const n=s.replace(/^<[!\/]?/,'');L.push(s.slice(0,s.length-n.length),MUTED);L.push(n,KW);
+      while(at<src.length&&src[at]!=='>'){let a;if(a=eat(/\s+/y))L.push(a,PUN);else if(a=eat(/"[^"]*"?|'[^']*'?/y))L.push(a,STR);else if(a=eat(/[\w:@-]+/y))L.push(a,VAR);else L.push(src[at++],PUN)}
+      if(at<src.length){at++;L.push('>',MUTED)}
+      if(n==='script'||n==='style'){const e=src.indexOf('<\/'+n,at);if(s[1]!=='/'&&e>=0){(n==='script'?code:cssc)(src.slice(at,e),...(n==='script'?['ts',L]:[L]));at=e}}
+    } else if(s=eat(/[^<]+/y))L.push(s,FG);
+    else L.push(src[at++],FG);
+  }
+  return L.out;
+}
+const yaml=src=>src.split('\n').map(l=>{
+  const m=/^(\s*(?:- )?)([\w.\/-]+)(:)(?=\s|$)(.*)$/.exec(l),out=[];let v=l;
+  if(m){out.push([m[1],PUN],[m[2],KW],[m[3],PUN]);v=m[4]}else{const d=/^\s*- /.exec(l);if(d){out.push([d[0],PUN]);v=l.slice(d[0].length)}}
+  const h=v.search(/(^|\s)#/),t=h<0?v:v.slice(0,h);
+  if(t)out.push([t,/^\s*-?[\d.]+\s*$/.test(t)?NUM:/^\s*(true|false|null)\s*$/.test(t)?KW:STR]);
+  if(h>=0)out.push([v.slice(h),COM]);return out.filter(p=>p[0]);
+});
+const EXT={go:'go',php:'php',rs:'rs',py:'py',dart:'dart',json:'json',ts:'ts'};
+function lex(n,src){const e=n.split('.').pop();return e==='css'?cssc(src):e==='html'?html(src):e==='yaml'?yaml(src):code(src,EXT[e])}
+
+// ---- o diff ----
+// o pedaço que mudou em cada linha: compara palavra por palavra. null se as linhas não se parecem
+function words(a,b){
+  const split=s=>s.match(/\d[\d.]*|\$?[\w\u00c0-\u024f]+|\s+|./gu)||[],A=split(a),B=split(b);
+  const M=Array.from({length:A.length+1},()=>new Uint16Array(B.length+1));
+  for(let i=A.length-1;i>=0;i--)for(let j=B.length-1;j>=0;j--)M[i][j]=A[i]===B[j]?M[i+1][j+1]+1:Math.max(M[i+1][j],M[i][j+1]);
+  const ra=[],rb=[];let i=0,j=0,pa=0,pb=0,same=0;
+  const add=(r,s,n)=>{const l=r.at(-1);if(l&&(l[1]===s))l[1]=s+n;else r.push([s,s+n])};
+  while(i<A.length||j<B.length){
+    if(i<A.length&&j<B.length&&A[i]===B[j]){if(A[i].trim())same+=A[i].length;pa+=A[i++].length;pb+=B[j++].length}
+    else if(j>=B.length||i<A.length&&M[i+1][j]>=M[i][j+1]){add(ra,pa,A[i].length);pa+=A[i++].length}
+    else{add(rb,pb,B[j].length);pb+=B[j++].length}
+  }
+  const n=s=>s.replace(/\s/g,'').length;
+  const like=2*same/(n(a)+n(b)||1);if(like<.45)return null;
+  const join=(r,s)=>r.reduce((o,x)=>{const l=o.at(-1);if(l&&/^(\s*|\W)$/.test(s.slice(l[1],x[0])))l[1]=x[1];else o.push(x);return o},[])
+    .map(([x,y])=>{while(x<y&&s[x]===' ')x++;while(y>x&&s[y-1]===' ')y--;return[x,y]}).filter(([x,y])=>x<y);
+  return{like,a:join(ra,a),b:join(rb,b)};
+}
+function load(F){
+  if(F.rows)return F;
+  let o=0,n=0;F.rows=F.s.split('\n').map(l=>{const k=l[0]||' ',t=l.slice(1);if(k!=='+')o++;if(k!=='-')n++;return{k,t,o,n}});
+  const text=x=>F.rows.filter(r=>r.k!==x).map(r=>r.t).join('\n'),A=lex(F.n,text('+')),B=lex(F.n,text('-'));
+  F.rows.forEach(r=>r.p=(r.k==='-'?A[r.o-1]:B[r.n-1])||[]);
+  F.a=F.rows.filter(r=>r.k==='+').length;F.d=F.rows.filter(r=>r.k==='-').length;
+  F.sets=[];let i=0;const R=F.rows;
+  while(i<R.length){
+    if(R[i].k===' '){F.sets.push([[i],[i]]);i++;continue}
+    const d=[],a=[];while(R[i]?.k==='-')d.push(i++);while(R[i]?.k==='+')a.push(i++);
+    // casa cada linha removida com a mais parecida entre as novas, sem trocar a ordem
+    const W=d.map(x=>a.map(y=>words(R[x].t,R[y].t))),M=Array.from({length:d.length+1},()=>Array(a.length+1).fill(0));
+    for(let x=d.length-1;x>=0;x--)for(let y=a.length-1;y>=0;y--)M[x][y]=Math.max(M[x+1][y],M[x][y+1],W[x][y]?W[x][y].like+M[x+1][y+1]:0);
+    let x=0,y=0,x0=0,y0=0;const gap=()=>{if(x>x0||y>y0)F.sets.push([d.slice(x0,x),a.slice(y0,y)])};
+    while(x<d.length&&y<a.length){
+      const w=W[x][y];
+      if(w&&M[x][y]===w.like+M[x+1][y+1]){gap();R[d[x]].w=w.a;R[a[y]].w=w.b;F.sets.push([[d[x++]],[a[y++]]]);x0=x;y0=y}
+      else if(M[x][y]===M[x+1][y])x++;else y++;
+    }
+    x=d.length;y=a.length;gap();
+  }
+  return F;
+}
+// em cima do trecho exato, a letra se aproxima da cor do texto
+const blend=c=>{const a=rgb(c),b=rgb(FG);return '#'+a.map((v,i)=>Math.round(v+(b[i]-v)*.45).toString(16).padStart(2,'0')).join('')};
+// uma linha do arquivo em pedaços de `w` colunas
+function paint(r,w,o){
+  const b=BACK[r.k],out=[[]];let x=0;
+  for(const [s,c] of (o.color?r.p:[[r.t,r.k===' '?MUTED:FG]]))for(const q of s){
+    const hit=o.word&&r.w&&r.w.some(([a,z])=>x>=a&&x<z);
+    if(out.at(-1).length===w)out.push([]);
+    out.at(-1).push({c:q,f:hit?blend(c):c,b:b?b[hit?1:0]:null});x++;
+  }
+  for(const l of out)while(l.length<w)l.push({c:' ',f:FG,b:b?b[0]:null});
   return out;
 }
-const lr = (L, R, w) => fit(L, w - len(R)).concat(R);
-const selify = segs => segs.map(s => S(s.t, (s.c + ' s').trim()));
-function fz(name, q) { // fuzzy simples: letras em ordem
-  if (!q) return [];
-  const idx = []; let j = 0;
-  for (let i = 0; i < name.length && j < q.length; i++) if (name[i] === q[j]) { idx.push(i); j++; }
-  return j === q.length ? idx : null;
-}
-const mark = (name, q, base) => { const idx = fz(name, q) || []; return [...name].map((c, i) => S(c, idx.includes(i) ? 'A' : base)); };
-function keys(list) {
-  const o = [];
-  list.forEach(([k, v], i) => { if (i) o.push(sp(2)); o.push(S(k, 'f'), S(' ' + v, 'm')); });
-  return o;
-}
-function box(w, {title, right, rows, foot}) {
-  const top = [S('╭─ ', 'l'), ...title, S(' ', 'l')];
-  const R = right ? [S(' ', 'l'), ...right, S(' ─╮', 'l')] : [S('─╮', 'l')];
-  const out = [top.concat(S('─'.repeat(w - len(top) - len(R)), 'l'), R)];
-  for (const r of rows) {
-    if (r === '-') { out.push([S('├' + '─'.repeat(w - 2) + '┤', 'l')]); continue; }
-    const row = Array.isArray(r) ? {segs: r} : r;
-    let inner = [S(row.sel ? '▌' : ' ', 'a'), ...fit(row.segs, w - 4), sp(1)];
-    if (row.sel) inner = selify(inner);
-    out.push([S('│', 'l'), ...inner, S('│', 'l')]);
+const num=(n,r,b)=>[...(n===null?'':String(n)).padStart(4)+' '].map(c=>({c,f:r.k===' '?LINE:MUTED,b}));
+// o arquivo inteiro já nas linhas da tela: {r: linha do arquivo, l: células}
+function build(F,W,o){
+  load(F);const R=F.rows,out=[];
+  if(!o.lat){
+    R.forEach((r,i)=>paint(r,W-6,o).forEach((l,j)=>{const b=BACK[r.k]?.[0]??null;
+      out.push({r:i,k:r.k,l:[...num(j?null:r.k==='-'?r.o:r.n,r,b),{c:j?' ':r.k,f:r.k==='+'?GREEN:RED,b},...l]})}));
+    return out;
   }
-  const F = foot ? [S(' ', 'l'), ...foot, S(' ─╯', 'l')] : [S('─╯', 'l')];
-  out.push([S('╰' + '─'.repeat(w - 1 - len(F)), 'l'), ...F]);
+  const w=(W-1)>>1,w2=W-1-w,none=n=>Array.from({length:n},()=>({c:'╱',f:'#34373c',b:null}));
+  for(const [d,a] of F.sets)for(let i=0;i<Math.max(d.length,a.length);i++){
+    const side=(n,z,left)=>{if(n===undefined)return[];const r=R[n];return paint(r,z-5,o).map((l,j)=>[...num(j?null:left?r.o:r.n,r,BACK[r.k]?.[0]??null),...l])};
+    const A=side(d[i],w,1),B=side(a[i],w2,0),h=Math.max(A.length,B.length);
+    const pad=(r,z)=>r===undefined?none(z):Array.from({length:z},()=>({c:' ',f:FG,b:BACK[R[r].k]?.[0]??null}));
+    for(let j=0;j<h;j++)out.push({r:a[i]??d[i],k:d[i]===a[i]?' ':a[i]===undefined?'-':'+',l:[...(A[j]||pad(d[i],w)),{c:'│',f:LINE,b:null},...(B[j]||pad(a[i],w2))]});
+  }
   return out;
 }
-const esc = s => s.replace(/[&<>]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;'}[c]));
-function term(id, cols, rows, blocks) {
-  const g = Array.from({length: rows}, () => fit([], cols));
-  for (const b of blocks) b.lines.forEach((l, i) => { if (b.y + i < rows) g[b.y + i] = fit([sp(b.x), ...l], cols); });
-  const html = g.map(l => l.map(s => s.c ? `<span class="${s.c}">${esc(s.t)}</span>` : esc(s.t)).join('')).join('\n');
-  document.getElementById(id).innerHTML = `<div class="win"><div class="tb">dev — ${cols}×${rows}</div><pre class="t">${html}</pre></div>`;
+const cells=(x,y,l)=>l.forEach((q,i)=>{const c=g[y]?.[x+i];if(c)Object.assign(c,{c:q.c,f:q.f,b:q.b,w:0,i:0,u:0})});
+const opts=()=>({lat:lat&&cols>=70,word:word1,color});
+
+const need=()=>lat?70:32;
+const HUE=['#61afef','#e5c07b','#c678dd','#98c379','#e5946b','#56c8c0','#ef7fae','#c3c8d1'], COR={'cliente/loja':0};
+const hue=p=>HUE[COR[p]??=Object.keys(COR).length%8];
+const mixc=(a,b,t)=>{const A=rgb(a),B=rgb(b);return '#'+A.map((v,i)=>Math.round(v+(B[i]-v)*t).toString(16).padStart(2,'0')).join('')};
+// o que aparece: sem largura, um por vez cobre a tela; sem altura, só o que está com o teclado
+const typing=()=>term&&focus==='term', seesTerm=()=>term&&(wide()?!diff||rows>12&&mid()<rows-1||rows<=12&&typing():typing()), seesDiff=()=>diff&&(wide()?!term||rows>12&&mid()>1||rows<=12&&!typing():!typing());
+const side=()=>wide()?diff||term:seesDiff()||seesTerm(), both=()=>diff&&term&&wide()&&rows>12;
+// linha da barra. Perto da ponta ela encosta: embaixo do header ou no rodapé
+const mid=()=>{const m=Math.round(1+(rows-1)*hsp);return m<5?1:m>rows-3?rows-1:Math.max(9,Math.min(rows-5,m))};
+function raise(){if(mid()===1||mid()===rows-1)hsp=.5}
+// a mesma barra do meio, deitada: fina, com o puxador no centro
+function hbar(x,y,w){
+  const on=drag==='h'||hot==='hsep',c=x+Math.floor(w/2);
+  put(x,y,'─'.repeat(w),on?WHITE:LINE);put(c-5,y,'━'.repeat(10),on?WHITE:MUTED);
+  if(x)put(x-1,y,g[y][x-1].c==='┃'?'┠':'├',g[y][x-1].f);
 }
-
-// Dados de exemplo: 3 recentes no topo, depois em ordem alfabética.
-const DIRS = [
-  {n:'loja',b:'main',r:'hoje'}, {n:'api-pagamentos',b:'feat/login',r:'ontem'}, {n:'notas',b:'main',r:'3 dias'},
-  {n:'app-mobile',b:'develop'}, {n:'blog',b:'main'}, {n:'docs-internas'}, {n:'dotfiles',b:'main'}, {n:'infra',b:'main'},
-  {n:'landing',b:'develop'}, {n:'painel-admin',b:'feat/relatorios'}, {n:'portfolio',b:'develop'}, {n:'scripts'},
-  {n:'site-evento',b:'main'}, {n:'testes-carga',b:'main'}, {n:'utilitarios'}, {n:'vitrine',b:'feat/login'}, {n:'wiki-pessoal'}
-];
-const K_MAIN = [['enter','abrir'],['→','entrar'],['←','voltar'],['esc','limpar'],['f2','opções']];
-const prompt = (q, right, w) => lr([S('› ', 'A'), S(q, 'b'), S(' ', 'cur'), ...(q ? [] : [S(' digite para filtrar', 'm')])], right, w);
-const dirRow = (d, q, w, sel, bw, time) => {
-  const R = [S(pad(d.b || '', bw), 'm')]; if (time) R.push(S(pad(d.r || '', 7), 'm'));
-  return {segs: lr(mark(d.n, q, sel ? 'b' : 'f'), R, w), sel};
-};
-
-// Direção A: paleta
-function palette(id, o = {}) {
-  const cols = o.cols || 80, rows = o.rows || 20, w = o.w || 64, cw = w - 4, max = o.max || 12;
-  const q = o.q || '', bw = o.bw || 16, time = o.time !== false;
-  const list = DIRS.filter(d => fz(d.n, q));
-  let body = o.body || list.slice(0, max).map((d, i) => dirRow(d, q, cw, i === 0, bw, time));
-  while (body.length < max) body = body.concat([[]]);
-  const counter = o.counter || [S(`${list.length} / ${DIRS.length}`, 'm')];
-  const lines = box(w, {title: [S(o.path || '/var/www', 'b')], right: o.harness || [S('claude', 'a')], rows: [prompt(q, counter, cw), '-', ...body]});
-  const x = o.x ?? Math.floor((cols - w) / 2), y = o.y ?? 1;
-  const blocks = [{x, y, lines}, {x: x + 2, y: y + lines.length, lines: [keys(o.keys || K_MAIN)]}];
-  if (o.note) blocks.push({x: x + 2, y: y + lines.length + 1, lines: [o.note]});
-  term(id, cols, rows, blocks);
+// ---- o terminal de exemplo ----
+let tl=[], tin='', busy=0, lastCmd='npm test';
+const SH={ls:'api  app  cli  config  jobs  mobile  package.json  web',pwd:()=>'/var/www/'+proj,'git status':'10 arquivos mudaram. Veja no diff.','npm test':'38 testes passaram em 2,1 s'};
+function run(c){
+  tl.push(['$',c]);if(c)lastCmd=c;
+  if(c==='clear')tl=[];
+  else if(c==='exit'){tl=[];term=false;focus='claude';say.textContent='O terminal fechou. O próximo F4 abre um novo.'}
+  else if(c==='npm run dev'){busy=1;tl.push(['','servidor em http://localhost:3000',GREEN]);say.textContent='Está rodando. Esconda com F4 e veja o ponto verde no botão. Ctrl+C para.'}
+  else if(SH[c])tl.push(['',typeof SH[c]==='function'?SH[c]():SH[c],FG]);
+  else if(c)tl.push(['','bash: '+c.split(' ')[0]+': comando não encontrado',FG]);
 }
-
-// Direção B: lista sem bordas
-function dirB() {
-  const c = 80, L = [];
-  L.push(lr([S(' /var/www', 'b'), S('  › ', 'A'), S(' ', 'cur'), S(' digite para filtrar', 'm')], [S('claude ', 'a')], c));
-  L.push([]);
-  DIRS.slice(0, 15).forEach((d, i) => {
-    const sel = i === 0;
-    const r = lr([S(sel ? '▌' : ' ', 'a'), sp(1), ...mark(d.n, '', sel ? 'b' : 'f')], [S(pad(d.b || '', 18), 'm'), S(pad(d.r || '', 8), 'm')], c);
-    L.push(sel ? selify(r) : r);
-  });
-  L.push([S('─'.repeat(c), 'l')]);
-  L.push([S(' 17 / 17', 'a'), sp(4), ...keys(K_MAIN)]);
-  term('dB', c, 20, [{x: 0, y: 0, lines: L}]);
+function shell(x,y,w,h){
+  if(h<1)return;const on=focus==='term',pre=proj+' $ ',L=tl.map(l=>l[0]==='$'?[[pre,BLUE],[l[1],FG]]:[[l[1],l[2]]]),cur=['█',on?(eye?FG:BG):LINE];
+  L.push(busy?[cur]:[[pre,BLUE],[tin.slice(-(w-pre.length-4)),FG],cur]);
+  L.slice(-h).forEach((l,i)=>{let px=x+1;for(const [t,f] of l){put(px,y+i,t.slice(0,Math.max(0,x+w-1-px)),f);px+=[...t].length}});
+  hits.push([y,y+h,()=>{focus='term';draw()},x,x+w,'area']);
 }
-
-// Direção C: dois painéis
-function dirC() {
-  const c = 80, lw = 34, L = [];
-  L.push(lr([S(' /var/www', 'b'), S('  › ', 'A'), S(' ', 'cur'), S(' digite para filtrar', 'm')], [S('claude ', 'a')], c));
-  L.push([S('─'.repeat(lw) + '┬' + '─'.repeat(c - lw - 1), 'l')]);
-  const det = [
-    [S('loja', 'b')], [],
-    [S('branch    ', 'm'), S('main')], [S('aberto    ', 'm'), S('hoje, 09:12')], [S('git       ', 'm'), S('2 arquivos alterados', 'w')],
-    [], [S('subpastas', 'm')], [S('src')], [S('public')], [S('testes')], [S('docs')]
-  ];
-  for (let i = 0; i < 15; i++) {
-    const d = DIRS[i], sel = i === 0;
-    let left = lr([S(sel ? '▌' : ' ', 'a'), sp(1), ...mark(d.n, '', sel ? 'b' : 'f')], [S(pad(d.b || '', 13), 'm')], lw);
-    if (sel) left = selify(left);
-    L.push([...left, S('│', 'l'), sp(2), ...(det[i] || [])]);
+function tterm(){
+  if(seesTerm()){term=false;focus='claude';say.textContent=busy?'Escondido, mas continua rodando.':'Escondido. F4 traz de volta como estava.'}
+  else{raise();term=true;focus='term';say.textContent='Digite: ls, git status, npm run dev, clear ou exit. F5 volta ao Claude.'}
+  draw();
+}
+function swap(){if(typing())focus='claude';else if(term||busy||tl.length){raise();term=true;focus='term'}draw()}
+const wide=()=>cols>=76&&cols-39>=need();
+const cut=()=>!side()?cols:wide()?Math.round(Math.max(38,Math.min(cols-1-need(),cols*split))):0; // coluna da divisão
+// quebra a linha colorida na largura do painel, como o Claude faz
+function wrap(l,w){const out=[[]];let x=0;for(const [t,f,b] of l)for(const p of t.match(/\s+|\S+/g)||[]){const n=[...p].length;if(x+n>w&&x){out.push([]);x=0;if(!p.trim())continue}out.at(-1).push([p,f,b]);x+=n}return out}
+function claude(){
+  const w=cut(),R=rows,m=mid(),me=!typing();
+  if(w){
+    L1=w;
+    const L=[[['✻ ',ORANGE],['Claude Code',WHITE,1]],[['  /var/www/'+proj,MUTED]],[],
+    ...talk&&!talk.t.includes('CEP')?(talk.c.length?talk.c.flatMap(([m,t])=>[[[m+' ',m==='>'?MUTED:WHITE],[t,FG]],[]]):[[['  conversa nova',MUTED]]]):[
+    [['> ',MUTED],['o frete tem que usar a faixa do CEP, no projeto todo',FG]],[],
+    [['● ',WHITE],['Vou ler a API, o site e o app primeiro.',FG]],[],
+    [['● ',GREEN],['Read',WHITE,1],['(api/main.go)',FG]],[['  └ 45 linhas',MUTED]],[],
+    [['● ',GREEN],['Update',WHITE,1],['(api/main.go)',FG]],[['  └ 17 linhas novas, 7 removidas',MUTED]],[],
+    [['● ',GREEN],['Bash',WHITE,1],['(go test ./...)',FG]],[['  └ 38 testes passaram',MUTED]],[],
+    [['● ',WHITE],['Pronto. A API, o site, o app e o relatório usam a mesma faixa, e um CEP sem entrega mostra erro em vez de cobrar errado.',FG]]]].flatMap(l=>l.length?wrap(l,w-2):[l]);
+    const y=rows-5;L.forEach((l,i)=>{let x=1;for(const [t,f,b] of l){put(x,2+i,t,f,{w:b});x+=[...t].length}});
+    put(0,y,'─'.repeat(w),LINE);put(1,y+1,'>',FG);const t=inp.slice(-(w-6));put(3,y+1,t,FG);if(eye||!me)put(3+t.length,y+1,'█',me?FG:LINE);put(0,y+2,'─'.repeat(w),LINE);
+    put(2,y+3,'? atalhos',MUTED);
+    L1=1e9;
   }
-  L.push([S('─'.repeat(lw) + '┴' + '─'.repeat(c - lw - 1), 'l')]);
-  L.push([sp(1), S('17 / 17', 'a'), sp(4), ...keys(K_MAIN)]);
-  term('dC', c, 20, [{x: 0, y: 0, lines: L}]);
+  if(w)hits.push([1,rows,()=>{focus='claude';draw()},0,w,'area']);
+  const x0=w?w+1:0;
+  if(w&&side())for(let y=1;y<rows;y++)put(w,y,Math.abs(y-rows/2)<2.5?'┃':'│',drag==='v'||hot==='sep'?WHITE:Math.abs(y-rows/2)<2.5?MUTED:LINE);
+  if(both()){
+    rows=Math.max(m,13);pr=m;pane(w);rows=R;
+    blank(x0,m,cols-x0,R-m);hits=hits.filter(h=>!(h[3]===x0&&h[0]>=m)); // o que passou da barra
+    hbar(x0,m,cols-x0);shell(x0,m+1,cols-x0,R-m-1)}
+  else if(seesTerm())shell(x0,1,cols-x0,rows-1);
+  else if(seesDiff()){pr=rows;pane(w)}
 }
-
-// Direção D: em linha, embaixo do shell
-function dirD() {
-  const c = 80, sh = [
-    [S('~ $ ', 'm'), S('cd /var/www/blog && git pull')], [S('Already up to date.')],
-    [S('~ $ ', 'm'), S('npm run build')], [S('build pronto em 2,1 s', 'm')],
-    [S('~ $ ', 'm'), S('dev')]
-  ];
-  const W = [prompt('', [S('17 / 17   /var/www   ', 'm'), S('claude', 'a')], c)];
-  DIRS.slice(0, 6).forEach((d, i) => {
-    const sel = i === 0;
-    const r = lr([S(sel ? '▌' : ' ', 'a'), sp(1), ...mark(d.n, '', sel ? 'b' : 'f')], [S(pad(d.b || '', 18), 'm'), S(pad(d.r || '', 8), 'm')], c);
-    W.push(sel ? selify(r) : r);
-  });
-  W.push([sp(2), ...keys(K_MAIN)]);
-  term('dD', c, 20, [{x: 0, y: 6, lines: sh}, {x: 0, y: 12, lines: W}]);
+function pane(w){
+  const x0=w?w+1:0,x=x0+1,W=cols-x-1,F=load(FILES[file]);FILES.forEach(load);
+  const cnt=(px,y,a,d)=>{const s='+'+a,t=d?' -'+d:'';put(px-s.length-t.length,y,s,GREEN);put(px-t.length,y,t,RED)};
+  put(x,2,FILES.length+' arquivos',MUTED);cnt(cols-1,2,FILES.reduce((s,f)=>s+f.a,0),FILES.reduce((s,f)=>s+f.d,0));
+  const Lh=Math.min(FILES.length,Math.max(3,rows>>2)),bar=4+Lh;ltop=Math.max(0,Math.min(ltop,FILES.length-Lh));
+  FILES.slice(ltop,ltop+Lh).forEach((f,j)=>{const i=j+ltop,on=i===file,y=4+j;if(on)put(x0,y,' '.repeat(cols-x0),FG,{b:BAR});
+    put(x,y,f.n,on?WHITE:FG,{w:on});cnt(cols-1,y,f.a,f.d);hits.push([y,y+1,()=>{if(file!==i){file=i;top=-1}draw()},x0,cols])});
+  // o nome fica preso em cima do arquivo
+  put(x0,bar,'─'.repeat(cols-x0),LINE);put(x,bar,' '+F.n.split('/').pop()+' ',FG,{w:1});
+  // o arquivo
+  const Y=bar+1,H=rows-Y,keep=top>=0&&vis[top]?.r;
+  const V=build(F,cols-x0-1,opts());last=Math.max(0,V.length-H);
+  if(top<0)top=V.findIndex(l=>l.k!==' ')-3; // abre um pouco antes da primeira mudança
+  else if(vis.W!==undefined&&(vis.W!==cols-x0||vis.lat!==lat)&&keep!==false)top=V.findIndex(l=>l.r>=keep);
+  top=Math.max(0,Math.min(top,last));vis=V;vis.W=cols-x0;vis.lat=lat;
+  V.slice(top,top+H).forEach((l,i)=>cells(x0,Y+i,l.l));
+  if(last>0){const n=Math.max(1,Math.floor(H*H/V.length)),o=Math.floor((H-n)*top/last);for(let i=0;i<n;i++)g[Y+o+i][cols-1].b=LINE;
+    V.forEach((l,i)=>{if(l.k!==' ')put(cols-1,Y+Math.floor(i*H/V.length),'▐',l.k==='+'?GREEN:RED)})}
 }
+function chip(x,label,k,on,id,f){ // botão do header. Devolve onde começa o da esquerda
+  const t=' '+label+(cols>=76?' '+k:'')+' ',n=t.length,b=on?WHITE:hot===id?LINE:CHIP;
+  put(x-n,0,t,on?BG:WHITE,{b,w:1});if(cols>=76)put(x-1-k.length,0,k,on?LINE:hot===id?FG:MUTED,{b});
+  hits.push([0,1,f,x-n,x,id]);return x-n-1;
+}
+function bar(){
+  const c=hue(proj),b=hot==='tag'?mixc(c,FG,.35):c,cutp=proj.lastIndexOf('/')+1,up=cols>=60?proj.slice(0,cutp):'',name=proj.slice(cutp);
+  put(0,0,' '.repeat(cols),FG,{b:BAR});
+  put(0,0,' '+up,mixc(c,BG,.72),{b});put(1+up.length,0,name+' ',BG,{w:1,b});
+  let x=up.length+name.length+2;
+  hits.push([0,1,()=>{COR[proj]=(COR[proj]+1)%8;say.textContent='Cor trocada. Ela fica guardada para este projeto.';draw()},0,x,'tag']);
+  let end=chip(cols-1,'menu','F2',!!menu,'menu',()=>menu?close():open());
+  end=chip(end,'diff','F3',seesDiff(),'diff',toggle);
+  const dot=busy&&!seesTerm();end=chip(end,dot?'● terminal':'terminal','F4',seesTerm(),'term',tterm);if(dot)put(end+2,0,'●',GREEN,{b:hot==='term'?LINE:CHIP});
+  x+=2;if(x+branch.length<end)put(x,0,branch,MUTED,{b:BAR});
+}
+function toggle(){
+  if(seesDiff())diff=false;else{raise();diff=true;if(!seesDiff())focus='claude'}
+  say.textContent=diff&&wide()?'Role com a roda do mouse. Para ver lado a lado: F2, options, modo.':'';draw()}
+// logo grande em blocos, ou o pequeno em terminal estreito. Devolve a linha seguinte
+function logo(x,y){
+  const big=cols>=74, art=big?LOGO:word('devtator');
+  art.forEach((l,r)=>[...l].forEach((c,j)=>{if(c!==' ')put(x+j,y+r,c,big?(c==='█'?FADE[r]:LINE):['#ffffff','#c3c5ca','#8a8e96'][r])}));
+  if(big&&eye){put(x+EYE,y+2,'▄',WHITE);put(x+EYE,y+3,'▀',WHITE)}
+  put(x+art[0].length-7,y+art.length,'v0.1.0',WHITE,{w:1,i:1});
+  return y+art.length;
+}
+const logoW=()=>cols>=74?LOGO[0].length:word('devtator')[0].length;
+const keys=(x,y,t)=>put(x,y,t.slice(0,cols-x-1),MUTED);
 
-// Opções (F2) e primeiro uso: mesma tela
-function options(id, first) {
-  const w = 64, cw = w - 4;
-  const cyc = v => [S('‹ ', 'm'), S(v, 'b'), S(' ›', 'm')];
-  const items = [
-    ['geral'],
-    ['pasta base', [S('/var/www', 'b')]],
-    ['harness', [...cyc('Claude Code'), ...(first ? [S('  encontrado', 'o')] : [])]],
-    ['comando', [S('claude', 'm')]],
-    ['recentes no topo', cyc('3')],
-    ['pastas ocultas', [S('não', 'm')]],
-    ['branch do git', [S('sim', 'b')]],
-    ['aparência'],
-    ['tema', cyc('devtator')],
-    ['fundo', cyc('do tema')],
-    ['cantos', cyc('arredondados')]
-  ];
-  const selName = first ? 'pasta base' : 'tema';
-  const rows = [];
-  if (first) rows.push([S('Estes são os padrões. Mude o que quiser.')], [S('Cada mudança é salva na hora.', 'm')], []);
-  for (const [k, v] of items) {
-    if (!v) { if (k === 'aparência') rows.push([]); rows.push([S(k, 'm')]); continue; }
-    const sel = k === selName;
-    rows.push({segs: [sp(1), S(pad(k, 19), 'f'), ...v], sel});
+// Primeira vez: uma frase com dois espaços para preencher
+const okPath=()=>KNOWN.includes(path.replace(/(.)\/$/,'$1'));
+const ghost=()=>path&&!okPath()?(KNOWN.find(d=>d.startsWith(path))||path).slice(path.length):'';
+function inicio(){
+  const w=logoW(),x=cen(w),top=cols>=74?3:4;let y=logo(x,top)+4;
+  const ask=(i,t,note)=>{put(x,y,t,MUTED);if(field===i)put(x-2,y+1,'›',WHITE,{w:1});put(x,y+2,note,MUTED);hits.push([y,y+3,()=>{field=i;draw()}])};
+  ask(0,'meus projetos ficam em',okPath()?'16 pastas aqui':'essa pasta não existe');
+  put(x,y+1,path,field===0?WHITE:FG,{w:1});
+  if(field===0){put(x+path.length,y+1,ghost(),LINE);if(eye)put(x+path.length,y+1,'█',WHITE)}
+  y+=5;
+  ask(1,'e eu abro com',['instalado, pede permissão antes de agir','não encontrado no PATH','instalado, pede permissão antes de agir'][harn]);
+  if(field===1){put(x,y+1,'‹ ',MUTED);put(x+2,y+1,HARN[harn],WHITE,{w:1});put(x+3+HARN[harn].length,y+1,'›',MUTED)}else put(x,y+1,HARN[harn],FG,{w:1});
+  y+=5;
+  word('start').forEach((l,r)=>put(x,y+r,field===2?l:thin(l),field===2?'#ffffff':MUTED));
+  if(field===2)put(x-2,y+1,'›',WHITE,{w:1});
+  hits.push([y,y+3,()=>{field=2;begin()}]);
+  keys(x,rows-2,['digite o caminho   tab completa   enter continua','← → troca   ↑ volta   enter continua','enter começa   ↑ volta'][field]);
+}
+function begin(){if(!okPath()){field=0;return draw()}go('lista')}
+
+// Busca: nomes primeiro; o caminho só se nenhum nome casar (as regras da spec 02)
+function fz(q,t){let at=0,sc=0,pos=[];for(const c of q.toLowerCase()){const i=t.toLowerCase().indexOf(c,at);if(i<0)return null;sc+=pos.length?i-at:i;pos.push(i);at=i+1}return{sc,pos}}
+function found(){
+  const here=cwd?TREE.find(t=>t[0]===cwd)[2]:TREE;
+  if(!q)return here.map(t=>({p:t[0],b:t[1],sub:t[2],pos:[]}));
+  const all=here.map(t=>({p:t[0],b:t[1],sub:t[2]}));here.forEach(t=>(t[2]||[]).forEach(c=>all.push({p:t[0]+'/'+c[0],b:c[1]})));
+  const by=f=>all.map(e=>{const o=f(e),m=fz(q,e.p.slice(o));return m&&{...e,sc:m.sc-(e.p.slice(o).length===q.length?.5:0),pos:m.pos.map(i=>i+o)}}).filter(Boolean).sort((a,b)=>a.sc-b.sc);
+  const n=by(e=>e.p.lastIndexOf('/')+1);return n.length?n:by(()=>0);
+}
+const SHADE=['#ffffff','#d4d6da','#c4c7cc','#b0b3b9','#9da1a8'];
+function lista(){
+  const w=Math.min(64,cols-6),x=cen(w),L=found(),dir='/var/www'+(cwd?'/'+cwd:'');
+  put(x,2,'devtator',WHITE,{w:1});put(x+10,2,dir,MUTED);
+  const s=q.slice(-(w-1));put(x,4,s,WHITE,{w:1});if(eye)put(x+s.length,4,'█',WHITE);
+  if(!q)put(x+1,4,'digite para buscar',MUTED);
+  const H=nh(),y=H?12:6,max=rows-y-4,all=row;
+  if(H){
+    put(x,6,'continuar',MUTED);put(x,11,'pastas',MUTED);
+    const tw=w>=60?33:w-12;
+    HIST.slice(0,H).forEach((e,i)=>{const on=i===all,Y=7+i;
+      if(on)put(x-2,Y,'›',WHITE,{w:1});
+      put(x,Y,e.t.length>tw?e.t.slice(0,tw-1)+'…':e.t,on?'#ffffff':FG,{w:on});
+      if(w>=60)put(x+tw+2,Y,e.p.slice(0,17),on?FG:MUTED);put(x+w-e.a.length,Y,e.a,on?FG:MUTED);
+      hits.push([Y,Y+1,()=>{row=i;openRow()}]);
+    });
   }
-  rows.push('-');
-  if (first) rows.push([S('Pasta onde a busca começa.')], [S('enter edita o caminho', 'm')]);
-  else rows.push([S('Cores da interface. ←→ troca e já aplica.')], [S('Temas seus: ~/.config/devtator/themes/', 'm')]);
-  const lines = box(w, {title: [S(first ? 'devtator · primeira vez' : 'opções', 'b')], right: first ? null : [S('salvo', 'o')], rows});
-  const k = [['↑↓','escolher'],['←→','mudar'],['enter','editar'],['esc', first ? 'começar' : 'voltar']];
-  term(id, 80, first ? 23 : 21, [{x: 8, y: 1, lines}, {x: 10, y: 1 + lines.length, lines: [keys(k)]}]);
+  row=Math.max(0,Math.min(all-H,L.length-1));const inH=all<H;
+  if(!L.length)put(x,y,'nada com esse nome por aqui',MUTED);
+  const off=Math.max(0,Math.min(row-Math.floor(max/2),L.length-max));
+  L.slice(off,off+max).forEach((e,j)=>{
+    const i=j+off,on=!inH&&i===row,c=SHADE[Math.min(4,Math.ceil(Math.abs(i-row)/2))],cut=e.p.lastIndexOf('/')+1;
+    if(on)put(x-2,y+j,'›',WHITE,{w:1});
+    [...e.p].forEach((ch,n)=>put(x+n,y+j,ch,n<cut&&!e.pos.includes(n)?MUTED:c,{w:on&&n>=cut,u:e.pos.includes(n)}));
+    put(x+w-14,y+j,e.b.slice(0,14),on?FG:MUTED);
+    hits.push([y+j,y+j+1,()=>{row=i+nh();openRow()}]);
+  });
+  const more=L.length-off-max;if(more>0)put(x,y+max,'mais '+more,MUTED);
+  row=all;keys(x,rows-2,inH?'enter continua a conversa   ↓ pastas   esc menu':q?'enter abre no claude   → entra   esc limpa':cwd?'enter abre no claude   → entra   ← volta   esc menu':'enter abre no claude   → entra   esc menu');
+}
+function openRow(){const H=nh();if(row<H){talk=HIST.splice(row,1)[0];proj=talk.p;branch=talk.b;go('claude');say.textContent='Voltou para a mesma conversa.';return}
+  const e=found()[row-H];if(!e)return;talk={t:'Conversa nova',p:(cwd?cwd+'/':'')+e.p,b:e.b,c:[]};proj=(cwd?cwd+'/':'')+e.p;branch=e.b;go('claude')}
+
+function fim(){
+  put(1,1,'~ $ ',MUTED);put(5,1,'dev',FG);
+  put(1,2,'~ $ ',MUTED);put(5,2,'█',FG);
+}
+const ITEMS=['OPTIONS','HELP','QUIT'];
+function drawMenu(){
+  const lw=logoW(), lh=cols>=74?6:3, x=cen(lw);
+  let y=Math.max(1,Math.floor((rows-(lh+17))/2));
+  blank(x-3,y-1,lw+6,lh+3);logo(x,y);
+  y+=lh+3;
+  ITEMS.forEach((t,i)=>{const w=word(t),n=w[0].length,ix=cen(n),on=i===sel;
+    blank(ix-3,y,n+6,4);w.forEach((l,r)=>put(ix,y+r,on?l:thin(l),on?'#ffffff':MUTED));
+    if(on){put(ix-3,y+1,'›',WHITE,{w:1})}
+    hits.push([y,y+3,()=>pick(i)]);y+=4});
+  const h='↑↓ escolher   enter abrir   esc continuar',hx=cen(h.length);
+  blank(hx-2,y,h.length+4,1);put(hx,y,h,MUTED);
+}
+const MINI=()=>load({n:'a.ts',s:'-return peso * 1.2\n+return peso * faixa'});
+const OPT=[
+ {n:'modo',v:['em sequência','lateral'],get:()=>+lat,set:i=>{lat=!!i},h:'Antigo em cima e novo embaixo, ou um ao lado do outro.'},
+ {n:'destaque',v:['linha e trecho','só a linha'],get:()=>+!word1,set:i=>{word1=!i},h:'Deixa mais forte o pedaço exato que mudou na linha.'},
+ {n:'cores do código',v:['ligadas','desligadas'],get:()=>+!color,set:i=>{color=!i},h:'Pinta o código do diff conforme a linguagem.'}];
+function options(){
+  const w=Math.min(62,cols-2),x=cen(w),R=[['geral'],['pasta base','/var/www'],['harness','‹ Claude Code ›'],['permissão','‹ pede ›'],['comando','claude'],[],['aparência'],['tema','‹ devtator ›'],['fundo','‹ do terminal ›'],['cantos','‹ retos ›'],[],['diff'],...OPT.map(o=>[o.n,'‹ '+o.v[o.get()]+' ›'])];
+  const h=R.length+6,y=Math.floor((rows-h-1)/2);box(x,y,w,h,'options');
+  R.forEach(([a,b],i)=>{if(!a)return;const n=i-12,on=n===osel;if(on)put(x+1,y+1+i,'▌'+' '.repeat(w-3),WHITE,{b:BAR});
+    put(x+(b?3:2),y+1+i,a,b?FG:MUTED);if(b)put(x+21,y+1+i,b.slice(0,w-23),on?WHITE:FG,{w:on});
+    if(n>=0)hits.push([y+1+i,y+2+i,()=>{osel=n;turn()},x,x+w])});
+  const d=y+1+R.length;put(x,d,'├'+'─'.repeat(w-2)+'┤',LINE);put(x+2,d+1,OPT[osel].h.slice(0,w-4),FG);
+  const V=build(MINI(),w-4,{lat,word:word1,color});V.slice(0,2).forEach((l,i)=>cells(x+2,d+2+i,l.l));
+  if(V.length<2)put(x+2,d+3,' '.repeat(w-4));
+  blank(x,y+h,w,1);put(x+2,y+h,'↑↓ escolher   ←→ mudar   esc voltar',MUTED);
+}
+function turn(){const o=OPT[osel];o.set(1-o.get());draw()}
+function help(){
+  const w=Math.min(54,cols-2),x=cen(w),R=[['na lista'],['digitar','busca em até 3 níveis de pastas'],['enter','continua a conversa ou abre a pasta'],['→ ←','entra e volta'],['esc','abre este menu'],[],['dentro do claude'],['f2','abre este menu'],['f3','mostra o git diff ao lado'],['f4','mostra o terminal na pasta do projeto'],['f5','troca o teclado entre os dois'],['shift','com o mouse, seleciona texto'],['esc','vai para o Claude, como sempre']];
+  const y=Math.floor((rows-16)/2);box(x,y,w,15,'help');
+  R.forEach(([a,b],i)=>{if(!a)return;put(x+(b?3:2),y+1+i,a,b?WHITE:MUTED,{w:!!b});if(b)put(x+14,y+1+i,b.slice(0,w-16),FG)});
+  put(x+2,y+15,'esc volta ao menu',MUTED);
 }
 
-// Montagem
-palette('dA');
-dirB(); dirC(); dirD();
-palette('rFilter', {q: 'lo', max: 6, rows: 14});
-palette('rEmpty', {path: '/var/www/notas', max: 6, rows: 14, counter: [S('0 / 0', 'm')], body: [
-  [], [S('Nenhuma subpasta aqui.', 'm')], [],
-  [S('enter', 'f'), S(' abre o claude em notas', 'm')], [S('←', 'f'), S(' volta para /var/www', 'm')]
-]});
-palette('rNone', {q: 'xyz', max: 6, rows: 14, body: [
-  [], [S('Nada encontrado para ', 'm'), S('xyz', 'b')], [],
-  [S('esc', 'f'), S(' limpa o filtro', 'm')], [S('←', 'f'), S(' sobe para /var', 'm')]
-]});
-options('rOpts', false);
-options('rFirst', true);
-palette('rNarrow', {cols: 60, rows: 18, w: 60, x: 0, bw: 12, time: false, max: 12, keys: [['enter','abrir'],['→','entrar'],['←','voltar'],['f2','opções']]});
-palette('rWide', {cols: 128, rows: 24, w: 88, bw: 18, max: 17, harness: [S('codex', 'w')],
-  note: [S('! codex não encontrado no PATH. ', 'w'), S('f2', 'f'), S(' troca o harness', 'm')]});
-
-// Troca de tema: só variáveis CSS, as telas não são redesenhadas.
-function setTheme(name) {
-  const t = T[name];
-  for (const [r] of ROLES) document.documentElement.style.setProperty('--' + r, t[r]);
-  document.querySelectorAll('[data-t]').forEach(b => b.setAttribute('aria-pressed', b.dataset.t === name));
-  document.getElementById('toml').textContent =
-    `# ~/.config/devtator/themes/${name}.toml\n# ${t.d}\n` +
-    ROLES.map(([r, d]) => `${r.padEnd(7)}= "${t[r]}"  # ${d}`).join('\n');
-  try { localStorage.setItem('devtator-tema', name); } catch (e) {}
+const px=v=>{const r=devicePixelRatio||1;return Math.round(v*r)/r}; // borda no pixel: blocos vizinhos sem emenda
+function line(a,b,c,d){cx.moveTo(a,b);cx.lineTo(c,d)}
+function glyph(q,x,y){
+  const X=x*cw,Y=y*ch,mx=X+cw/2,my=Y+ch/2,c=q.c;
+  if(c===' ')return;
+  cx.fillStyle=cx.strokeStyle=q.f;
+  if(c==='█'){const a=px(X),b=px(X+cw);return cx.fillRect(a,Y,b-a,ch)}
+  if(c==='▌'||c==='▐')return cx.fillRect(c==='▌'?X:X+cw/2,Y,cw/2,ch);
+  if(c==='▄')return cx.fillRect(X,my,cw,ch/2+.4);
+  if(c==='▀')return cx.fillRect(X,Y,cw,ch/2);
+  const s=ARMS[c],d=DBL[c];
+  if(s){cx.beginPath();cx.lineWidth=c==='┃'?3:1.2;if(s.includes('l'))line(X,my,mx,my);if(s.includes('r'))line(mx,my,X+cw,my);if(s.includes('u'))line(mx,Y,mx,my);if(s.includes('d'))line(mx,my,mx,Y+ch);cx.stroke();return}
+  if(d){ // linha dupla: cada braço tem dois traços, que param na esquina certa
+    const o=1.8,L=d.includes('l'),R=d.includes('r'),U=d.includes('u'),N=d.includes('d');cx.beginPath();cx.lineWidth=1.1;
+    const e=(near,opp,far,s)=>near?s*o:opp?0:far?-s*o:0;
+    if(R){line(X+cw,my-o,mx+e(U,L,N,1),my-o);line(X+cw,my+o,mx+e(N,L,U,1),my+o)}
+    if(L){line(X,my-o,mx+e(U,R,N,-1),my-o);line(X,my+o,mx+e(N,R,U,-1),my+o)}
+    if(U){line(mx-o,Y,mx-o,my+e(L,N,R,-1));line(mx+o,Y,mx+o,my+e(R,N,L,-1))}
+    if(N){line(mx-o,Y+ch,mx-o,my+e(L,U,R,1));line(mx+o,Y+ch,mx+o,my+e(R,U,L,1))}
+    cx.stroke();return}
+  cx.font=`${q.i?'italic ':''}${q.w?700:400} ${fs}px "DejaVu Mono","DejaVu Sans Mono",monospace`;
+  cx.fillText(c,X,my+1);
 }
-const bar = document.getElementById('bar'), grid = document.getElementById('themes');
-for (const [name, t] of Object.entries(T)) {
-  bar.insertAdjacentHTML('beforeend', `<button data-t="${name}">${name}</button>`);
-  grid.insertAdjacentHTML('beforeend', `<button class="th" data-t="${name}"><b>${name}</b><br><span class="soft">${t.d}</span>
-    <div class="sw">${ROLES.map(([r]) => `<i style="background:${t[r]}"></i><span>${r}</span><code>${t[r]}</code>`).join('')}</div></button>`);
+function glyph2(q,x,y){if(q.c==='╱'){cx.strokeStyle=q.f;cx.lineWidth=1;cx.beginPath();line(x*cw,y*ch+ch,x*cw+cw,y*ch);cx.stroke()}else glyph(q,x,y)}
+function draw(){
+  clear();({inicio,lista,claude,fim})[scene]();if(scene==='claude')bar();
+  if(k)for(const r of g)for(const q of r){q.f=dim(q.f,k);if(q.b)q.b=dim(q.b,k*.6)}
+  if(menu)hits=hits.filter(h=>h[5]==='menu');if(menu==='menu')drawMenu();if(menu==='options')options();if(menu==='help')help();
+  cx.fillStyle=BG;cx.fillRect(0,0,cols*cw,rows*ch);cx.textBaseline='middle';
+  g.forEach((r,y)=>r.forEach((q,x)=>{if(q.b){const a=px(x*cw);cx.fillStyle=q.b;cx.fillRect(a,y*ch,px(x*cw+cw)-a,ch)}}));
+  g.forEach((r,y)=>r.forEach((q,x)=>{glyph2(q,x,y);if(q.u){cx.fillStyle=q.f;cx.fillRect(x*cw,y*ch+ch-2,cw+.4,1)}}));
+  title.textContent={inicio:'devtator',claude:proj.split('/').pop()+' · devtator',lista:'devtator',fim:'/bin/bash'}[scene];
+  for(const s of['inicio','lista','claude'])document.getElementById('s-'+s).setAttribute('aria-pressed',scene===s);
 }
-document.addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (b) setTheme(b.dataset.t); });
-let saved = null; try { saved = localStorage.getItem('devtator-tema'); } catch (e) {}
-setTheme(T[saved] ? saved : 'devtator');
+function size(){
+  const w=win.clientWidth;fs=w<520?11.5:14.67;cx.font=`400 ${fs}px "DejaVu Mono","DejaVu Sans Mono",monospace`;
+  cw=cx.measureText('M').width;ch=Math.round(fs*1.164);cols=Math.max(40,Math.floor(w/cw));
+  const r=devicePixelRatio||1;cv.width=cols*cw*r;cv.height=rows*ch*r;cv.style.width=cols*cw+'px';cv.style.height=rows*ch+'px';
+  cx.setTransform(r,0,0,r,0,0);draw();
+}
+function open(){menu='menu';sel=0;say.textContent='';k=1;draw()}
+function close(){menu=null;k=0;draw()}
+function pick(i){sel=i;if(i===0)menu='options';if(i===1)menu='help';
+  if(i===2){if(talk&&(talk.c.length)){talk.a='agora';HIST.unshift(talk)}talk=null;menu=null;k=0;term=false;focus='claude';busy=0;tl=[];tin='';scene='fim';say.textContent='O Claude e o devtator fecharam. Qualquer tecla recomeça.'}draw()}
+function key(n){
+  if(scene==='fim'){go('lista');return}
+  if(menu==='options'){
+    if(n==='ArrowDown'||n==='ArrowUp'){osel=(osel+(n==='ArrowDown'?1:2))%3;return draw()}
+    if(n==='ArrowLeft'||n==='ArrowRight'||n==='Enter')return turn()}
+  if(menu==='options'||menu==='help'){if(n==='Escape'||n==='F2'){menu='menu';draw()}return}
+  if(menu){
+    if(n==='Escape'||n==='F2')return close();
+    if(n==='ArrowDown'||n==='ArrowUp'){sel=(sel+(n==='ArrowDown'?1:2))%3;return draw()}
+    if(n==='Enter')pick(sel);return}
+  if(n==='F2'&&scene!=='inicio')return open();
+  if(scene==='inicio'){
+    if(n==='ArrowDown'||n==='Enter'&&field<2)field=Math.min(2,field+1);
+    else if(n==='ArrowUp')field=Math.max(0,field-1);
+    else if(n==='Enter')return begin();
+    else if(field===1&&(n==='ArrowLeft'||n==='ArrowRight'))harn=(harn+(n==='ArrowRight'?1:2))%3;
+    else if(field===0&&n==='Backspace')path=path.slice(0,-1);
+    else if(field===0&&n==='Tab')path+=ghost();
+    else if(field===0&&n.length===1&&path.length<34)path+=n;
+    eye=true;return draw();
+  }
+  if(scene==='lista'){
+    const L=[...Array(nh()),...found()];
+    if(n==='Escape'){if(!q)return open();q='';row=0}
+    else if(n==='ArrowDown'||n==='ArrowUp')row=L.length?(row+(n==='ArrowDown'?1:L.length-1))%L.length:0;
+    else if(n==='Enter')return openRow();
+    else if(n==='ArrowRight'||n==='/'){const e=L[row];if(e&&e.sub){cwd=e.p;q='';row=0}}
+    else if(n==='ArrowLeft'||n==='Backspace'&&!q){if(cwd){row=TREE.findIndex(t=>t[0]===cwd);cwd=null;q='';row+=nh()}}
+    else if(n==='Backspace'){q=q.slice(0,-1);row=0}
+    else if(n.length===1&&q.length<40){q+=n;row=0}
+    eye=true;return draw();
+  }
+  if(n==='F3')return toggle();
+  if(n==='F4')return tterm();
+  if(n==='F5')return swap();
+  if(typing()){
+    if(n==='^C'){if(busy)busy=0;else tin='';tl.push(['','^C',MUTED])}
+    else if(busy)return;
+    else if(n==='Enter'){const c=tin.trim();tin='';run(c)}
+    else if(n==='Backspace')tin=tin.slice(0,-1);
+    else if(n==='ArrowUp')tin=lastCmd;
+    else if(n.length===1)tin+=n;
+    eye=true;return draw();
+  }
+  if(n==='Backspace'){inp=inp.slice(0,-1);return draw()}
+  if(n==='Enter'){const t=inp.trim();inp='';if(t&&talk&&!talk.t.includes('CEP')){if(!talk.c.length)talk.t=t.slice(0,40);talk.c.push(['>',t],['●','Certo, vou olhar isso.'])}return draw()}
+  if(n.length===1){inp+=n;eye=true;return draw()}
+  if(n==='Escape'){stopped=true;say.textContent='Este Esc foi para o Claude. Para o menu, use F2 ou o botão.';draw()}
+}
+function go(s){scene=s;menu=null;k=0;stopped=false;if(s==='lista'){q='';cwd=null;row=0}if(s==='inicio')field=0;say.textContent='';draw()}
+const NAV=['F2','F3','F4','F5','Escape','ArrowDown','ArrowUp','ArrowLeft','ArrowRight','Enter','Backspace'];
+cv.addEventListener('keydown',e=>{
+  if(e.ctrlKey&&e.key==='c'&&scene==='claude'&&!menu&&typing()){e.preventDefault();return key('^C')}
+  if(e.ctrlKey||e.metaKey||e.altKey)return;
+  const tab=e.key==='Tab'&&!e.shiftKey&&scene==='inicio'&&!menu&&field===0&&ghost(); // só prende o Tab quando há o que completar
+  if(NAV.includes(e.key)||e.key.length===1||tab){e.preventDefault();key(e.key)}
+});
+addEventListener('keydown',e=>{if(e.target!==cv&&(/^F[2345]$/.test(e.key)&&(e.key<'F4'||scene==='claude')||e.key==='Escape'||(menu&&e.key.startsWith('Arrow')))){e.preventDefault();cv.focus({preventScroll:true});key(e.key)}});
+const at=e=>({x:Math.floor(e.offsetX/cw),y:Math.floor(e.offsetY/ch),fx:e.offsetX/cw});
+const hit=p=>hits.find(h=>p.y>=h[0]&&p.y<h[1]&&(h[3]===undefined||p.x>=h[3]&&p.x<h[4]));
+const inC=()=>!menu&&scene==='claude';
+const onH=p=>inC()&&both()&&p.x>cut()&&p.y===mid();
+const onSep=p=>inC()&&side()&&wide()&&p.y>0&&Math.abs(p.fx-cut()-.5)<1.3;
+let moved=false;
+cv.addEventListener('pointerdown',e=>{moved=false;const d=onH(at(e))?'h':onSep(at(e))?'v':0;if(d){drag=d;moved=true;cv.setPointerCapture(e.pointerId);draw()}});
+cv.addEventListener('pointermove',e=>{
+  const p=at(e);
+  if(drag==='v'){split=p.fx/cols;split=cut()/cols;return draw()}
+  if(drag){
+    hsp=Math.max(0,Math.min(1,(p.y-1)/(rows-1)));const m=mid();
+    if(m===rows-1){focus='claude';say.textContent='O terminal desceu todo. Puxe a barra, ou dois cliques nela, para trazer de volta.'}
+    else if(m===1){focus='term';say.textContent='O terminal subiu todo. Puxe a barra, ou dois cliques nela, para trazer o diff de volta.'}
+    else say.textContent='';
+    return draw()}
+  const h=hit(p),n=onH(p)?'hsep':onSep(p)?'sep':h?h[5]||'item':null;
+  cv.style.cursor=n==='hsep'?'row-resize':n==='sep'?'col-resize':n==='area'?'text':n?'pointer':'default';
+  if(n!==hot){hot=n;draw()}
+});
+for(const t of['pointerup','pointercancel'])cv.addEventListener(t,()=>{if(drag){drag=false;draw()}});
+cv.addEventListener('pointerleave',()=>{if(hot&&!drag){hot=null;draw()}});
+cv.addEventListener('dblclick',e=>{const p=at(e);if(onH(p)){hsp=.5;say.textContent='';draw()}else if(onSep(p)){split=.5;draw()}});
+cv.addEventListener('click',e=>{cv.focus({preventScroll:true});if(moved){moved=false;return}if(scene==='fim')return go('lista');const h=hit(at(e));if(h)h[2]()});
+cv.addEventListener('wheel',e=>{const p=at(e);if(menu||scene!=='claude'||!seesDiff()||p.x<cut()||p.y<1||p.y>=pr)return;e.preventDefault();const d=e.deltaY>0?1:-1;if(p.y<4+Math.max(3,pr>>2))ltop+=d;else top=Math.max(0,top+3*d);draw()},{passive:false});
+const on=(id,f)=>document.getElementById(id).addEventListener('click',()=>{f();cv.focus({preventScroll:true})});
+for(const s of['inicio','lista','claude'])on('s-'+s,()=>{if(s==='claude'){talk=null;proj='cliente/loja';branch='main'}go(s)});
+on('k-f2',()=>{if(scene==='inicio'||scene==='fim')go('lista');key('F2')});
+on('k-f3',()=>{if(scene!=='claude'||menu)go('claude');toggle()});
+on('k-f4',()=>{if(scene!=='claude'||menu)go('claude');tterm()});
+let beat=0;
+if(!still)setInterval(()=>{eye=!eye;if(busy&&++beat%3===0)tl.push(['','GET /frete 200 em '+(8+beat%9)+' ms',MUTED]);if(tl.length>200)tl.splice(0,100);if((menu==='menu'||!menu&&scene!=='fim'))draw()},550);
+let lastW=0;const ro=new ResizeObserver(()=>{if(win.clientWidth!==lastW){lastW=win.clientWidth;requestAnimationFrame(size)}});ro.observe(win);
+Promise.all(['400','700','italic 700'].map(w=>document.fonts.load(w+' 14px "DejaVu Mono"'))).then(size,size);
+}
 </script>
 </body>
 </html>

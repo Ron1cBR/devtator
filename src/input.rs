@@ -1,4 +1,4 @@
-//! Campo de texto com cursor e as sugestões de pasta. Usado nas opções.
+//! Campo de texto com cursor e as sugestões de pasta. Usado nas opções e na primeira vez.
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::text::Line;
@@ -109,7 +109,7 @@ fn segment(input: &TextInput) -> (usize, usize) {
 
 /// Subpastas que completam o que foi digitado antes do cursor, melhores primeiro,
 /// com as posições das letras que casaram.
-pub fn suggestions(input: &TextInput, hidden: bool) -> Vec<(String, Vec<usize>)> {
+pub fn suggestions(input: &TextInput) -> Vec<(String, Vec<usize>)> {
     let (start, _) = segment(input);
     if start == 0 {
         return Vec::new(); // ainda não tem `/`
@@ -118,12 +118,24 @@ pub fn suggestions(input: &TextInput, hidden: bool) -> Vec<(String, Vec<usize>)>
     let parent: String = c[..start].iter().collect();
     let typed: String = c[start..input.cursor].iter().collect();
     let mut hits: Vec<(usize, String, Vec<usize>)> =
-        config::list_subdirs(&config::expand_home(&parent), hidden)
+        config::list_subdirs(&config::expand_home(&parent))
             .into_iter()
             .filter_map(|name| fuzzy(&typed, &name).map(|(score, pos)| (score, name, pos)))
             .collect();
     hits.sort_by_key(|h| h.0); // estável: empate fica em ordem alfabética
     hits.into_iter().map(|(_, name, pos)| (name, pos)).collect()
+}
+
+/// O que falta para completar a pasta digitada: (nome, resto). Só com o cursor no fim.
+pub fn completion(input: &TextInput) -> Option<(String, String)> {
+    let (start, end) = segment(input);
+    let typed: String = input.chars()[start..end].iter().collect();
+    if typed.is_empty() || input.cursor != input.len() {
+        return None;
+    }
+    let (name, _) = suggestions(input).into_iter().find(|(n, _)| n.starts_with(&typed) && *n != typed)?;
+    let rest = name[typed.len()..].to_string();
+    Some((name, rest))
 }
 
 /// Troca o trecho do cursor pela pasta escolhida e põe o cursor depois da `/`.
@@ -138,8 +150,7 @@ pub fn accept(input: &mut TextInput, name: &str) {
     *input = TextInput { text, cursor };
 }
 
-/// Linhas das sugestões: sempre `max` linhas + uma de "… mais N", para a caixa não pular.
-/// `inner_w` é a largura dentro das bordas da caixa.
+/// As primeiras `max` sugestões, uma por linha. `inner_w` é a largura dentro das bordas da caixa.
 pub fn suggestion_lines(
     t: &Theme,
     sugg: &[(String, Vec<usize>)],
@@ -147,24 +158,13 @@ pub fn suggestion_lines(
     max: usize,
     inner_w: usize,
 ) -> Vec<Line<'static>> {
-    let shown = sugg.len().min(max);
-    let mut lines: Vec<Line> = sugg
-        .iter()
-        .take(shown)
-        .enumerate()
-        .map(|(i, (name, pos))| {
-            let sel = i == pick;
-            let mut spans = t.highlighted(name, pos, t.name_style(sel));
-            spans.push(t.span(t.muted, "/"));
-            t.item(sel, spans, vec![], inner_w)
-        })
-        .collect();
-    lines.resize(max, Line::default());
-    lines.push(match sugg.len() > shown {
-        true => t.item(false, vec![t.span(t.muted, format!("… mais {}", sugg.len() - shown))], vec![], inner_w),
-        false => Line::default(),
-    });
-    lines
+    let line = |(i, (name, pos)): (usize, &(String, Vec<usize>))| {
+        let sel = i == pick;
+        let mut spans = t.highlighted(name, pos, t.name_style(sel));
+        spans.push(t.span(t.muted, "/"));
+        t.item(sel, spans, vec![], inner_w)
+    };
+    sugg.iter().take(max).enumerate().map(line).collect()
 }
 
 #[cfg(test)]
@@ -205,13 +205,17 @@ mod tests {
         let t = tmp.display().to_string();
 
         let mut input = TextInput::new(format!("{t}/al"));
-        let names: Vec<String> = suggestions(&input, false).into_iter().map(|s| s.0).collect();
-        assert_eq!(names, ["albatroz", "alpha"]); // ocultas ficam de fora
-        let all: Vec<String> = suggestions(&TextInput::new(format!("{t}/")), true).into_iter().map(|s| s.0).collect();
-        assert!(all.contains(&".oculta".to_string())); // com pastas ocultas = sim aparecem
+        let names: Vec<String> = suggestions(&input).into_iter().map(|s| s.0).collect();
+        assert_eq!(names, ["albatroz", "alpha"]);
+        let all: Vec<String> = suggestions(&TextInput::new(format!("{t}/"))).into_iter().map(|s| s.0).collect();
+        assert!(all.contains(&".oculta".to_string()));
         accept(&mut input, "alpha");
         assert_eq!(input.text, format!("{t}/alpha/"));
         assert_eq!(input.cursor, input.len());
+
+        let done = completion(&TextInput::new(format!("{t}/alb")));
+        assert_eq!(done, Some(("albatroz".into(), "atroz".into())));
+        assert_eq!(completion(&TextInput::new(format!("{t}/"))), None); // nada digitado ainda
 
         // cursor no meio: troca só o trecho dele e mantém o resto
         let mut input = TextInput::new(format!("{t}/b/resto"));
@@ -220,7 +224,7 @@ mod tests {
         assert_eq!(input.text, format!("{t}/beta/resto"));
         assert_eq!(input.cursor, format!("{t}/beta/").chars().count());
 
-        assert!(suggestions(&TextInput::new("sem-barra".into()), false).is_empty());
+        assert!(suggestions(&TextInput::new("sem-barra".into())).is_empty());
         fs::remove_dir_all(&tmp).unwrap();
     }
 }
