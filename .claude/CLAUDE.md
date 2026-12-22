@@ -9,12 +9,12 @@ Launcher de terminal para abrir projetos com um harness de IA (ex.: Claude Code)
 - `docs/visao.md` guarda a ideia geral; atualizar quando uma decisão mudar o rumo.
 - Começar pequeno: só o que a spec atual pede. Ideias futuras vão para a seção "Depois" da visão.
 - Textos da interface e docs em português.
-- Comando: `devtator`. O pacote `.deb` (`scripts/build-deb.sh`) cria o link `/usr/bin/dev`.
+- Comando: `devtator`. O pacote `.deb` (`scripts/build-deb.sh`) cria o link `/usr/bin/dev`. Como publicar uma versão: `docs/specs/09-publicacao.md`.
 
 ## UI
 
 - Toda mudança visual (tela, tecla, cor, texto da interface) atualiza junto:
-  1. `docs/ui/preview.html`, a prévia das telas;
+  1. `docs/ui/preview.html`, a prévia das telas, e `scripts/telas.sh`, que refaz as imagens do README;
   2. `docs/ui.md`: versão +1 e uma linha no histórico;
   3. o artifact da prévia, quando a sessão tiver login no claude.ai (republicar no mesmo link de `docs/ui.md`).
 - O PR que muda a UI cita a prévia (link do artifact ou o arquivo) na descrição.
