@@ -49,6 +49,9 @@ removed_line = "#3c2226"
 #* Fundo do pedaço exato que saiu da linha.
 removed_text = "#6a3138"
 
+#* Uso do Claude até 75%.
+usage_low = "#b5d86a"
+
 #* Uso do Claude a partir de 75%.
 usage_high = "#e6c35c"
 

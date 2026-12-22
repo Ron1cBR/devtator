@@ -1,6 +1,6 @@
 # UI do devtator
 
-Versão: **v19**
+Versão: **v20**
 
 Prévia das telas: `docs/ui/preview.html` (abra no navegador e use o teclado). Artifact: https://claude.ai/artifact/5HcGuTvmQ3E9r9TRgBSGWh (privado; republicar sempre neste link).
 
@@ -13,7 +13,7 @@ Tudo preto e branco, sem caixa em volta, com uma coluna de até 68 colunas no ce
 - **Busca**: em cima, o nome e a pasta atual. Embaixo, o campo numa linha normal, as últimas conversas e a lista de pastas. A selecionada fica branca, com `›`, e as outras apagam conforme se afastam. Letras encontradas ficam sublinhadas.
 - **Continuar**: em cima das pastas, as 3 últimas conversas do Claude, com o nome, a pasta e há quanto tempo. A última já vem escolhida. Somem ao buscar, dentro de uma pasta e em terminal com menos de 20 linhas. Com menos de 66 colunas, a pasta sai da linha.
 - **Header**: a primeira linha dentro do harness. À esquerda, a etiqueta do projeto (pasta de cima apagada, nome em destaque, fundo na cor dele) e a branch. À direita, os botões `terminal F4`, `diff F3` e `menu F2`; o que está à vista fica branco. Some em terminal com menos de 8 linhas. Com menos de 76 colunas, os botões ficam sem a tecla. Com menos de 60, a etiqueta fica só com o nome.
-- **Uso do Claude**: na linha embaixo da caixa de texto dele, `contexto 42%   5h 9% zera em 2h40   7d 39%`. Nomes apagados e porcentagens na cor do texto. A partir de 75%, `usage_high`; a partir de 90%, `usage_full`, as duas em negrito. O `7d` só mostra quando zera a partir de 75%. Sem espaço, `zera em 2h40` vira `2h40`, e depois o contexto sai.
+- **Uso do Claude**: na linha embaixo da caixa de texto dele, `contexto 42%   5h 9% zera em 2h40, às 16:00   7d 39% zera 23/12 às 11:00`. Só a porcentagem tem cor, em negrito: `usage_low`, `usage_high` a partir de 75% e `usage_full` a partir de 90%. Sem espaço, nesta ordem: sai o tempo que falta; ficam só os horários (`16:00` e `23/12 11:00`); o contexto sai.
 - **Cor do projeto**: uma das 8 do tema, a menos usada na primeira vez, e a mesma em qualquer janela. Clicar na etiqueta troca.
 - **Terminal**: o seu shell na pasta do projeto, do lado direito, com uma coluna de margem. Com o diff aberto, os dois dividem o lado: diff em cima, terminal embaixo. Escondido com algo rodando, o botão ganha um ponto verde.
 - **Git diff**: ao lado do harness. Resumo, lista de arquivos (até 1/4 da altura) e, embaixo, o arquivo escolhido inteiro, com o código colorido e as mudanças no lugar delas: fundo verde na linha nova, vermelho na removida, e mais forte no pedaço exato que mudou. O nome fica preso em cima dele, sem o caminho, que está na lista. Abre um pouco antes da primeira mudança. A barra de rolagem marca onde estão as mudanças. Linha comprida quebra. Com menos de 76 colunas ocupa a tela toda.
@@ -25,11 +25,11 @@ Tudo preto e branco, sem caixa em volta, com uma coluna de até 68 colunas no ce
 
 ## Temas
 
-Cada tema tem 33 cores:
+Cada tema tem 34 cores:
 
 - Interface: `bg`, `fg`, `muted`, `line`, `accent`, `select`, `ok`, `warn` e `error`.
 - Diff: `added` e `removed`, e os fundos `added_line`, `added_text`, `removed_line` e `removed_text`.
-- Uso do Claude: `usage_high` e `usage_full`.
+- Uso do Claude: `usage_low`, `usage_high` e `usage_full`.
 - Código: `keyword`, `control`, `function`, `string`, `number`, `comment`, `type` e `variable`.
 - Projetos, no header: de `project_1` a `project_8`. O texto em cima delas usa a cor `bg`.
 
@@ -61,6 +61,7 @@ Cada tema tem 33 cores:
 
 | Versão | Mudança |
 |---|---|
+| v20 | O uso do Claude fica mais fácil de enxergar: texto na cor normal e porcentagem colorida, em negrito. O 5h ganha a hora em que zera, e o 7d a data e a hora. 1 cor nova nos temas |
 | v19 | O uso do Claude embaixo da caixa de texto dele: contexto, limite de 5 horas com o tempo que falta para zerar, e limite de 7 dias. 2 cores novas nos temas |
 | v18 | O harness abre pedindo permissão. A opção `permissão`, em options, troca para abrir sem pedir. Quem já tem o comando salvo continua como está |
 | v17 | O nome da conversa saiu do header: ficam só a etiqueta do projeto e a branch |

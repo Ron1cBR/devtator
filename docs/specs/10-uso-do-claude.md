@@ -12,15 +12,17 @@ Saber, sem sair da conversa, quanto do contexto e dos limites do plano já foi e
 ────────────────────────────────────────────────
 >
 ────────────────────────────────────────────────
-  contexto 42%   5h 9% zera em 2h40   7d 39%
+  contexto 42%   5h 9% zera em 2h40, às 16:00   7d 39% zera 23/12 às 11:00
   ▸▸ bypass permissions on (shift+tab to cycle)
 ```
 
 - **contexto**: o quanto a conversa já encheu, até o ponto em que o Claude compacta.
-- **5h**: quanto do limite de 5 horas já foi e quanto falta para zerar (`2h40`, `35min`).
-- **7d**: quanto do limite da semana já foi. Mostra quando zera (`1d3h`) só a partir de 75%.
-- Amarelo a partir de 75% e vermelho a partir de 90%. As duas cores estão em cada tema: `usage_high` e `usage_full`.
-- Sem espaço, `zera em 2h40` vira `2h40`, e depois o contexto sai.
+- **5h**: quanto do limite de 5 horas já foi, quanto falta para zerar (`2h40`, `35min`) e a hora.
+- **7d**: quanto do limite da semana já foi, e a data e a hora em que zera.
+- A porcentagem é verde, amarela a partir de 75% e vermelha a partir de 90%, em negrito. As cores estão em cada tema: `usage_low`, `usage_high` e `usage_full`.
+- As horas são as do fuso do computador.
+- Sem espaço, nesta ordem: sai o tempo que falta; ficam só os horários (`16:00` e `23/12 11:00`); o contexto sai.
+- Tudo em cinza sumia embaixo da caixa, e barras ocupavam espaço demais.
 
 ## Por que nesta linha
 

@@ -53,14 +53,19 @@ impl Talk {
     }
 }
 
-/// O dia no horário local, como número e como `dd/mm`.
-fn local_day(secs: i64) -> (i64, String) {
+/// Um instante no horário local.
+pub fn local_time(secs: i64) -> libc::tm {
     // SAFETY: `tm` é local, e zeros são um valor válido para ele.
-    let tm = unsafe {
+    unsafe {
         let mut tm: libc::tm = std::mem::zeroed();
         libc::localtime_r(&secs, &mut tm);
         tm
-    };
+    }
+}
+
+/// O dia no horário local, como número e como `dd/mm`.
+fn local_day(secs: i64) -> (i64, String) {
+    let tm = local_time(secs);
     ((secs + tm.tm_gmtoff).div_euclid(86400), format!("{:02}/{:02}", tm.tm_mday, tm.tm_mon + 1))
 }
 

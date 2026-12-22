@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>devtator UI v19</title>
+<title>devtator UI v20</title>
 <meta name="claude:search" content="Prévia interativa das telas do devtator, um launcher de terminal para abrir projetos com um assistente de IA. Percorre o caminho todo pelo teclado: primeira vez, busca de pastas, sessão do Claude com o header, o uso do plano e o git diff ao lado, e o menu com options, help e quit. Preto e branco, em grade de caracteres, no espírito do btop.">
 <style>
 /* a fonte do terminal: a do sistema quando existe, senão baixa a mesma */
@@ -69,7 +69,7 @@ td:first-child{color:var(--ink);white-space:nowrap;padding-right:24px}
 <h2>Dentro do Claude</h2>
 <table>
 <tr><td>Header</td><td>À esquerda, a etiqueta do projeto e a branch. À direita, os botões. O que está à vista fica branco.</td></tr>
-<tr><td>Uso do Claude</td><td>A linha embaixo da caixa de texto. <b>contexto</b> é o quanto a conversa já encheu, até o ponto em que o Claude compacta. <b>5h</b> e <b>7d</b> são o quanto já foi de cada limite do plano, e o tempo que falta para as 5 horas zerarem diminui sozinho. Amarelo a partir de 75%, quando o 7d também mostra quando zera, e vermelho a partir de 90%: veja em <b>Limite apertando</b>. Em espaço estreito, o texto encurta. Quem já tem uma status line no Claude continua com a sua.</td></tr>
+<tr><td>Uso do Claude</td><td>A linha embaixo da caixa de texto. <b>contexto</b> é o quanto a conversa já encheu, até o ponto em que o Claude compacta. <b>5h</b> e <b>7d</b> são o quanto já foi de cada limite do plano, com a hora em que zera. No <b>5h</b>, o tempo que falta diminui sozinho. O número é verde, fica amarelo a partir de 75% e vermelho a partir de 90%: veja em <b>Limite apertando</b>. Em espaço estreito, o texto encurta. Quem já tem uma status line no Claude continua com a sua.</td></tr>
 <tr><td>Cor do projeto</td><td>Cada projeto ganha uma cor na primeira vez e fica com ela em qualquer janela. Clicar na etiqueta troca.</td></tr>
 <tr><td>terminal</td><td>Clique ou <b>F4</b>: abre o seu shell na pasta do projeto, já com o teclado nele. De novo, esconde sem fechar: o que estava rodando continua, e um ponto verde no botão avisa. <b>exit</b> fecha de vez.</td></tr>
 <tr><td>Diff e terminal</td><td>Os dois dividem o lado direito, sem mudar o tamanho do Claude. A barra entre eles ajusta. Nas pontas ela para embaixo do header ou no rodapé, sempre à vista para puxar de volta.</td></tr>
@@ -148,13 +148,18 @@ let lat=false, word1=true, color=true, file=0, ltop=0, last=0, vis=[], osel=0;
 const CHIP='#3a3d42';
 // uso do Claude: nome, porcentagem e quanto falta para zerar
 let hi=false; // o exemplo com o limite apertando
-const YEL='#e5c07b', heat=p=>p>=90?RED:p>=75?YEL:null;
-const USO=()=>[...talk&&!talk.c.length?[]:[['contexto',hi?81:42]],['5h',hi?92:9,hi?'35min':'2h40'],['7d',hi?78:39,hi?'1d3h':'']];
+const YEL='#e5c07b', heat=p=>p>=90?RED:p>=75?YEL:GREEN;
+const USO=()=>[...talk&&!talk.c.length?[]:[['contexto',hi?81:42]],['5h',hi?92:9,'zera em '+(hi?'35min':'2h40')+', às 16:00','zera às 16:00','16:00'],['7d',hi?78:39,'zera 23/12 às 11:00','zera 23/12 às 11:00','23/12 11:00']];
 function usage(x,y,w){
-  const make=(U,gap,pre)=>U.flatMap(([n,p,t],i)=>[[i?gap:'',FG],[n+' ',heat(p)||MUTED],[p+'%',heat(p)||FG,!!heat(p)],[t?pre+t:'',MUTED]]);
-  const len=L=>L.reduce((n,l)=>n+l[0].length,0),U=USO();
-  let L=make(U,'   ',' zera em ');if(len(L)>w)L=make(U,'  ',' ');if(len(L)>w)L=make(U.filter(u=>u[0]!=='contexto'),'  ',' ');
-  for(const [t,f,b] of L){put(x,y,t,f,{w:b});x+=t.length}
+  const U=USO();
+  for(const [look,L=U] of [[2],[3],[4],[4,U.filter(u=>u[0]!=='contexto')]]){
+    const gap=look===4?2:3,wide=L.reduce((n,u,i)=>n+(i?gap:0)+u[0].length+1+(u[1]+'%').length+(u[look]?u[look].length+1:0),0);
+    if(wide>w&&L===U)continue;
+    L.forEach((u,i)=>{const p=u[1]+'%';
+      if(i)x+=gap;put(x,y,u[0],FG);x+=u[0].length+1;put(x,y,p,heat(u[1]),{w:1});x+=p.length;
+      if(u[look]){put(x+1,y,u[look],FG);x+=u[look].length+1}});
+    return;
+  }
 }
 // fundo das linhas mudadas e do trecho exato, e cores do código (tema devtator)
 const BACK={'+':['#22362a','#2c603c'],'-':['#402a2d','#71373c']};

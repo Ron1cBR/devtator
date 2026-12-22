@@ -97,76 +97,85 @@ pub fn print() -> io::Result<()> {
     writeln!(io::stdout(), "{}", ansi(&spans))
 }
 
-/// Uma parte da linha: o nome, a porcentagem e quanto falta para zerar.
-type Part = (&'static str, f64, Option<String>);
+/// Uma parte da linha: o nome, a porcentagem e o instante em que zera.
+type Part = (&'static str, f64, Option<f64>);
 
-/// `contexto 42%   5h 9% zera em 2h40   7d 39%`. Sem espaço, encurta o tempo e depois tira o contexto.
+/// Quanto escrever sobre a hora em que zera.
+#[derive(Clone, Copy, PartialEq)]
+enum Look {
+    Full,
+    Medium,
+    Short,
+}
+
+/// `contexto 42%   5h 9% zera em 2h40, às 16:00   7d 39% zera 23/12 às 11:00`.
+/// Sem espaço, sai o tempo que falta, depois ficam só os horários, e por fim sai o contexto.
 fn line<'a>(report: &Report, now: f64, cols: usize, t: &Theme) -> Vec<Span<'a>> {
-    let left = |used: &Used| used.resets_at.map(|at| at - now).filter(|s| *s > 0.0).map(wait);
-    let percent = |used: &Option<Used>| used.as_ref().and_then(|u| u.used_percentage);
-    let limits = report.rate_limits.as_ref();
-    let (five, seven) = (limits.map(|l| &l.five_hour), limits.map(|l| &l.seven_day));
-
     let mut parts: Vec<Part> = Vec::new();
     // ao continuar uma conversa, até a primeira resposta o Claude mede contra a janela inteira, e não até
     // o ponto em que compacta: o número sairia menor do que é
-    if let Some(p) = percent(&report.context_window).filter(|_| report.prompt_id.is_some()) {
-        parts.push(("contexto", p, None));
-    }
-    if let Some((used, p)) = five.and_then(|u| u.as_ref().zip(percent(u))) {
-        parts.push(("5h", p, left(used)));
-    }
-    if let Some((used, p)) = seven.and_then(|u| u.as_ref().zip(percent(u))) {
-        // a semana demora a zerar: quando, só interessa perto do fim
-        parts.push(("7d", p, left(used).filter(|_| p >= HIGH)));
-    }
-
-    let long = spans(&parts, "   ", " zera em ", t);
-    if width(&long) <= cols {
-        return long;
-    }
-    let short = spans(&parts, "  ", " ", t);
-    if width(&short) <= cols || parts.len() < 2 {
-        return short;
-    }
-    parts.retain(|part| part.0 != "contexto");
-    spans(&parts, "  ", " ", t)
-}
-
-fn width(spans: &[Span]) -> usize {
-    spans.iter().map(Span::width).sum()
-}
-
-fn spans<'a>(parts: &[Part], gap: &'static str, before: &str, t: &Theme) -> Vec<Span<'a>> {
-    let mut out = Vec::new();
-    for (name, percent, left) in parts {
-        if !out.is_empty() {
-            out.push(Span::raw(gap));
+    let context = report.context_window.as_ref().filter(|_| report.prompt_id.is_some());
+    let limits = report.rate_limits.as_ref();
+    let (five, seven) = (limits.and_then(|l| l.five_hour.as_ref()), limits.and_then(|l| l.seven_day.as_ref()));
+    for (name, used) in [("contexto", context), ("5h", five), ("7d", seven)] {
+        if let Some((used, percent)) = used.and_then(|u| Some((u, u.used_percentage?))) {
+            parts.push((name, percent, used.resets_at.filter(|at| *at > now)));
         }
-        let value = format!("{percent:.0}%");
-        let alert = match *percent {
-            p if p >= FULL => Some(t.usage_full),
-            p if p >= HIGH => Some(t.usage_high),
-            _ => None,
+    }
+
+    for look in [Look::Full, Look::Medium, Look::Short] {
+        let spans = spans(&parts, now, look, t);
+        if spans.iter().map(Span::width).sum::<usize>() <= cols {
+            return spans;
+        }
+    }
+    if parts.len() > 1 {
+        parts.retain(|part| part.0 != "contexto");
+    }
+    spans(&parts, now, Look::Short, t)
+}
+
+fn spans<'a>(parts: &[Part], now: f64, look: Look, t: &Theme) -> Vec<Span<'a>> {
+    let mut out = Vec::new();
+    for (name, percent, at) in parts {
+        if !out.is_empty() {
+            out.push(Span::raw(if look == Look::Short { "  " } else { "   " }));
+        }
+        let color = match *percent {
+            p if p >= FULL => t.usage_full,
+            p if p >= HIGH => t.usage_high,
+            _ => t.usage_low,
         };
-        out.push(t.span(alert.unwrap_or(t.muted), format!("{name} ")));
-        out.push(alert.map_or(t.span(t.fg, value.clone()), |color| t.strong(color, value)));
-        if let Some(left) = left {
-            out.push(t.span(t.muted, format!("{before}{left}")));
+        out.push(t.span(t.fg, format!("{name} ")));
+        out.push(t.strong(color, format!("{percent:.0}%")));
+        if let Some(at) = at {
+            let (day, hour) = clock(*at);
+            let text = match (look, *name) {
+                (Look::Full, "5h") => format!(" zera em {}, às {hour}", wait(at - now)),
+                (Look::Medium, "5h") => format!(" zera às {hour}"),
+                (Look::Short, "5h") => format!(" {hour}"),
+                (Look::Full | Look::Medium, _) => format!(" zera {day} às {hour}"),
+                (Look::Short, _) => format!(" {day} {hour}"),
+            };
+            out.push(t.span(t.fg, text));
         }
     }
     out
 }
 
-/// Quanto falta, arredondado para cima: `35min`, `2h40` ou `1d3h`.
+/// O dia e a hora locais: `23/12` e `16:00`.
+fn clock(at: f64) -> (String, String) {
+    let tm = talks::local_time(at as i64);
+    (format!("{:02}/{:02}", tm.tm_mday, tm.tm_mon + 1), format!("{:02}:{:02}", tm.tm_hour, tm.tm_min))
+}
+
+/// Quanto falta, arredondado para cima: `35min` ou `2h40`.
 fn wait(secs: f64) -> String {
     let min = (secs / 60.0).ceil() as u64;
-    match (min / 1440, min / 60 % 24, min % 60) {
-        (0, 0, m) => format!("{m}min"),
-        (0, h, 0) => format!("{h}h"),
-        (0, h, m) => format!("{h}h{m:02}"),
-        (d, 0, _) => format!("{d}d"),
-        (d, h, _) => format!("{d}d{h}h"),
+    match (min / 60, min % 60) {
+        (0, m) => format!("{m}min"),
+        (h, 0) => format!("{h}h"),
+        (h, m) => format!("{h}h{m:02}"),
     }
 }
 
@@ -206,38 +215,56 @@ mod tests {
 
     #[test]
     fn mostra_contexto_e_limites() {
-        assert_eq!(text(&report(42.0, 9.0, 39.0), 100), "contexto 42%   5h 9% zera em 2h40   7d 39%");
-        assert_eq!(text(&report(42.0, 9.0, 78.4), 100), "contexto 42%   5h 9% zera em 2h40   7d 78% zera em 1d3h");
+        // o fuso é o de quem roda o teste
+        let (hour, (day, seven)) = (clock(NOW + 9590.0).1, clock(NOW + 97_200.0));
+        let limits = format!("5h 9% zera em 2h40, às {hour}   7d 39% zera {day} às {seven}");
+        assert_eq!(text(&report(42.0, 9.0, 39.0), 100), format!("contexto 42%   {limits}"));
         // antes da primeira resposta, e com chave de API, faltam partes
+        assert_eq!(text(&report(3.0, 9.0, 39.0).replace("prompt_id", "x"), 100), limits);
         assert_eq!(text(r#"{"prompt_id":"a","context_window":{"used_percentage":3}}"#, 100), "contexto 3%");
         assert_eq!(text(r#"{"prompt_id":"a","context_window":{"used_percentage":null},"rate_limits":{}}"#, 100), "");
         assert_eq!(text("{}", 100), "");
-        assert_eq!(text(&report(3.0, 9.0, 39.0).replace("prompt_id", "x"), 100), "5h 9% zera em 2h40   7d 39%");
-        // já zerou: sem o tempo
+        // já zerou: sem a hora
         assert_eq!(text(r#"{"rate_limits":{"five_hour":{"used_percentage":9,"resets_at":10}}}"#, 100), "5h 9%");
     }
 
     #[test]
     fn cabe_em_qualquer_largura() {
-        assert_eq!(text(&report(42.0, 9.0, 39.0), 42), "contexto 42%   5h 9% zera em 2h40   7d 39%");
-        assert_eq!(text(&report(42.0, 9.0, 39.0), 41), "contexto 42%  5h 9% 2h40  7d 39%");
-        assert_eq!(text(&report(42.0, 9.0, 39.0), 31), "5h 9% 2h40  7d 39%");
+        let json = report(42.0, 9.0, 39.0);
+        for cols in 31..120 {
+            let line = text(&json, cols);
+            assert!(Span::raw(&line).width() <= cols, "{cols}: {line}");
+        }
+        let (hour, (day, seven)) = (clock(NOW + 9590.0).1, clock(NOW + 97_200.0));
+        assert!(text(&json, 72).contains("zera em 2h40, às "));
+        assert_eq!(text(&json, 71), format!("contexto 42%   5h 9% zera às {hour}   7d 39% zera {day} às {seven}"));
+        assert_eq!(text(&json, 62), format!("contexto 42%  5h 9% {hour}  7d 39% {day} {seven}"));
+        assert_eq!(text(&json, 34), format!("5h 9% {hour}  7d 39% {day} {seven}"));
         assert_eq!(text(r#"{"prompt_id":"a","context_window":{"used_percentage":3}}"#, 0), "contexto 3%");
+    }
+
+    /// Confere com o `date` do sistema, que também usa o fuso daqui.
+    #[test]
+    fn a_hora_e_a_local() {
+        for at in [NOW, NOW + 9590.0, NOW + 15_000_000.0] {
+            let out = std::process::Command::new("date").arg("-d").arg(format!("@{at}")).arg("+%d/%m %H:%M").output().unwrap();
+            let (day, hour) = clock(at);
+            assert_eq!(String::from_utf8(out.stdout).unwrap().trim(), format!("{day} {hour}"));
+        }
     }
 
     #[test]
     fn a_cor_avisa() {
         let t = theme::load(theme::DEFAULT).0;
         let spans = line(&serde_json::from_str(&report(74.9, 75.0, 90.0)).unwrap(), NOW, 100, &t);
-        let color = |text: &str| spans.iter().find(|s| s.content == text).unwrap().style.fg.unwrap();
-        assert_eq!((color("contexto "), color("5h "), color("7d ")), (t.muted, t.usage_high, t.usage_full));
-        assert_eq!((color("5h "), color("90%")), (t.usage_high, t.usage_full));
+        let numbers: Vec<_> = spans.iter().filter(|s| s.content.ends_with('%')).map(|s| s.style.fg.unwrap()).collect();
+        assert_eq!(numbers, [t.usage_low, t.usage_high, t.usage_full]);
         assert_eq!(ansi(&[Span::raw("a"), t.strong(Color::Rgb(1, 2, 3), "b")]), "\x1b[0ma\x1b[0;1;38;2;1;2;3mb\x1b[0m");
     }
 
     #[test]
     fn quanto_falta() {
-        let cases = [(1.0, "1min"), (2100.0, "35min"), (3600.0, "1h"), (3601.0, "1h01"), (9600.0, "2h40"), (86400.0, "1d"), (97200.0, "1d3h")];
+        let cases = [(1.0, "1min"), (2100.0, "35min"), (3600.0, "1h"), (3601.0, "1h01"), (9600.0, "2h40")];
         for (secs, want) in cases {
             assert_eq!(wait(secs), want);
         }
