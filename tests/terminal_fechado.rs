@@ -4,6 +4,8 @@
 //! O outro jeito de gastar um núcleo era segurar uma divisão com o mouse parado.
 //!
 //! O terminal da sessão também não pode deixar nada para trás.
+//!
+//! E mudar o tamanho da janela, a qualquer hora, não pode quebrar nenhuma tela.
 
 use std::fs::{self, File};
 use std::io::{Read, Write};
@@ -190,4 +192,92 @@ fn exit_recolhe_o_shell() {
     drop(tty);
     child.wait().unwrap();
     fs::remove_dir_all(&tmp).unwrap();
+}
+
+/// Um terminal de mentira: mostra o que quem usa veria.
+struct Seen {
+    tty: File,
+    screen: vt100::Parser,
+    last: Vec<u8>,
+}
+
+impl Seen {
+    /// Lê o que já chegou, sem esperar.
+    fn drain(&mut self) {
+        let mut buf = [0; 1 << 16];
+        while readable(&self.tty, 0) {
+            match self.tty.read(&mut buf) {
+                Ok(n) if n > 0 => {
+                    self.screen.process(&buf[..n]);
+                    self.last = buf[n.saturating_sub(600)..n].to_vec();
+                }
+                _ => return,
+            }
+        }
+    }
+
+    fn resize(&mut self, (rows, cols): (u16, u16)) {
+        let one = |n| std::num::NonZeroU16::new(n).unwrap_or(std::num::NonZeroU16::MIN);
+        self.screen.screen_mut().set_size(one(rows), one(cols));
+        let size = libc::winsize { ws_row: rows, ws_col: cols, ws_xpixel: 0, ws_ypixel: 0 };
+        // SAFETY: `size` é local e o fd está aberto.
+        unsafe { libc::ioctl(self.tty.as_raw_fd(), libc::TIOCSWINSZ, &size) };
+    }
+
+    /// O que está na tela depois de parar de mudar. O barulho e o `$` que ele empurrou não contam.
+    fn text(&mut self) -> String {
+        std::thread::sleep(Duration::from_millis(150));
+        self.drain();
+        self.screen.screen().contents().replace("barulho", "").replace('$', "").lines().map(|l| l.trim_end().to_string() + "\n").collect()
+    }
+}
+
+/// Maximizar a janela manda vários tamanhos seguidos, e um deles pode chegar no meio de um quadro.
+#[test]
+fn mudar_de_tamanho_sem_parar() {
+    const SIZES: [(u16, u16); 9] = [(49, 168), (24, 80), (60, 210), (5, 20), (40, 140), (1, 1), (30, 77), (12, 100), (0, 0)];
+    const NOISE: &[u8] = b"while sleep .002; do echo barulho; done\r";
+    let cases: [(&str, &[&[u8]], &[u8]); 8] = [
+        ("janela-busca", &[], b""),
+        ("janela-menu", &[ESC], b""),
+        ("janela-options", &[ESC, b"\r"], b""),
+        ("janela-sessao", &[OPEN], b""),
+        ("janela-diff", &[OPEN, F3], b""),
+        ("janela-terminal", &[OPEN, F4], NOISE),
+        ("janela-diff-terminal", &[OPEN, F3, F4], NOISE),
+        ("janela-sessao-menu", &[OPEN, F3, F4, F2], b""),
+    ];
+    let run = |name: &str, keys: &[&[u8]], noise: &[u8]| {
+        let (tty, mut child, tmp) = open(name, keys, true);
+        let mut seen = Seen { tty, screen: vt100::Parser::default(), last: Vec::new() };
+        seen.resize((41, 140));
+        seen.text();
+        seen.resize((40, 140));
+        // com o computador ocupado, a primeira leitura pode pegar um quadro pela metade
+        let (mut before, mut again) = (seen.text(), seen.text());
+        while before != again {
+            (before, again) = (again, seen.text());
+        }
+        seen.tty.write_all(noise).unwrap();
+        for i in 0..1200_u64 {
+            seen.resize(SIZES[(i * 7 % 9) as usize]);
+            std::thread::sleep(Duration::from_micros(i * 137 % 1500));
+            seen.drain();
+            if child.try_wait().unwrap().is_some() {
+                panic!("{name}: quebrou na mudança {i}\n{:?}", String::from_utf8_lossy(&seen.last));
+            }
+        }
+        // de volta ao tamanho do começo, a tela é a mesma. Tenta mais de uma vez: tem cursor piscando
+        seen.resize((40, 140));
+        let same = (0..20).any(|_| seen.text() == before);
+        assert!(same, "{name}: a tela ficou diferente\n{before}\n---\n{}", seen.text());
+        drop(seen);
+        child.wait().unwrap();
+        fs::remove_dir_all(&tmp).unwrap();
+    };
+    std::thread::scope(|s| {
+        let all: Vec<_> = cases.iter().map(|(name, keys, noise)| s.spawn(|| run(name, keys, noise))).collect();
+        let broken = all.into_iter().filter_map(|t| t.join().err()).count();
+        assert_eq!(broken, 0, "telas que quebraram");
+    });
 }

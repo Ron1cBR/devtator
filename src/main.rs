@@ -40,6 +40,12 @@ const MOUSE_OFF: &str = "\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l";
 const MOUSE_CLICKS: &str = "\x1b[?1000h\x1b[?1006h";
 const MOUSE_ALL: &str = "\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h";
 
+/// Desliga tudo o que uma tela, a sessão ou um programa dela pode ter ligado no terminal: quadro pela
+/// metade, mouse, foco, colagem, teclado e cursor. É para quando o devtator quebra e não dá tempo de
+/// desfazer cada coisa. Desligar o que já está desligado não faz nada.
+const RESET: &str = "\x1b[?2026l\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l\x1b[?1l\x1b[?12l\x1b[?1004l\x1b[?2004l\x1b[?2031l\
+                     \x1b[=0u\x1b[<16u\x1b[>4m\x1b>\x1b[0 q\x1b[0m\x1b[?25h";
+
 /// O que uma tela pede ao loop principal depois de uma tecla.
 pub enum Action {
     None,
@@ -156,6 +162,13 @@ impl App {
             }
             let event = event::read()?;
             eye = true;
+            if let Event::Resize(..) = event {
+                // tela limpa mesmo que o tamanho seja igual: ir e voltar depressa apaga o que estava
+                // nela, e o ratatui só compara com o último tamanho que viu
+                let area = terminal.size()?.into();
+                terminal.resize(area)?;
+                continue;
+            }
             if let Some(menu) = &mut self.menu {
                 let answer = match event {
                     Event::Key(key) if key.kind == KeyEventKind::Press => menu.key(key, &self.config),
@@ -246,11 +259,15 @@ fn send(sequence: &str) {
 
 fn open(app: &mut App) -> io::Result<ExitCode> {
     let mut terminal = ratatui::init();
-    // o ratatui devolve o terminal ao shell se algo quebrar. Na thread do diff não: a sessão continua
+    // se algo quebrar, o terminal volta para o shell como estava. Na thread do diff não: a sessão continua
     let restore = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         if std::thread::current().name() != Some(diff::THREAD) {
+            send(RESET); // antes de sair da tela: alguns terminais guardam o teclado de cada uma
             restore(info);
+            send(session::TITLE_BACK);
+            // sair já: o resto de um quadro ainda na fila sujaria o shell
+            std::process::exit(101);
         }
     }));
     let chosen = app.run(&mut terminal);

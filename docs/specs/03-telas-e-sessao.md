@@ -30,6 +30,8 @@ O devtator não some mais ao abrir o harness. Ele roda o harness num pseudo-term
 
 - [x] A rolagem guarda todas as linhas e a barra não entra no histórico.
 - [x] Redimensionar, até com o menu aberto, mantém a barra na última linha.
+- [x] Maximizar, restaurar ou mudar de tamanho sem parar não quebra nenhuma tela, com diff, terminal e menu abertos ou não, e a tela fica certa no fim (`cargo test --test terminal_fechado`).
+- [x] Se o devtator quebrar, o terminal volta para o shell limpo: sem mouse, colagem ou teclado ligados.
 - [x] Abrir e fechar o menu devolve a tela igual (testado no Claude Code e no `vi`).
 - [x] O título volta ao anterior ao sair e no `Ctrl+Z`.
 - [x] O devtator gasta menos de 5 MB com o harness aberto.

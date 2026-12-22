@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use ratatui::Terminal;
+use ratatui::{Terminal, TerminalOptions, Viewport};
 use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::{self, Event, KeyEventKind, MouseButton, MouseEventKind};
 use ratatui::crossterm::terminal;
@@ -388,8 +388,11 @@ struct Session<'a> {
     signals: UnixStream,
     /// Pedido de fora para fechar (SIGTERM ou janela fechada).
     killed: Arc<AtomicBool>,
-    /// Tamanho do terminal de verdade.
+    /// A janela mudou de tamanho desde a última olhada.
+    winch: Arc<AtomicBool>,
+    /// Tamanho do terminal de verdade, e se o próximo quadro começa de uma tela limpa, com ele.
     size: (u16, u16),
+    stale: bool,
     /// Um aviso de mouse ou uma resposta que chegou pela metade.
     partial: Vec<u8>,
 
@@ -415,6 +418,8 @@ pub fn run(app: &mut App, dir: &Path, cmd: &str) -> io::Result<u8> {
     for signal in [SIGTERM, SIGHUP] {
         signal_hook::flag::register(signal, killed.clone())?;
     }
+    let winch = Arc::new(AtomicBool::new(false));
+    signal_hook::flag::register(SIGWINCH, winch.clone())?;
     for signal in [SIGCHLD, SIGWINCH, SIGTERM, SIGHUP] {
         signal_hook::low_level::pipe::register(signal, notify.try_clone()?)?;
     }
@@ -442,7 +447,9 @@ pub fn run(app: &mut App, dir: &Path, cmd: &str) -> io::Result<u8> {
         modes,
         signals,
         killed,
+        winch,
         size,
+        stale: false,
         partial: Vec::new(),
         menu: None,
         diff: None,
@@ -456,8 +463,11 @@ pub fn run(app: &mut App, dir: &Path, cmd: &str) -> io::Result<u8> {
         quitting: None,
     };
     session.enter()?;
-    let result = Terminal::new(CrosstermBackend::new(BufWriter::with_capacity(1 << 16, io::stdout())))
-        .and_then(|mut out| session.run(&mut out));
+    // tamanho fixo: quem muda é o `draw`. Senão o ratatui mediria a janela de novo no meio do quadro,
+    // e o que o layout calculou com o tamanho de antes cairia fora da tela
+    let viewport = Viewport::Fixed(Rect::new(0, 0, size.0, size.1));
+    let backend = CrosstermBackend::new(BufWriter::with_capacity(1 << 16, io::stdout()));
+    let result = Terminal::with_options(backend, TerminalOptions { viewport }).and_then(|mut out| session.run(&mut out));
     session.leave()?;
     // o que o harness deixou na tela normal fica no terminal depois de sair, com o histórico.
     // Ex.: a conversa do Codex, ou o erro de um comando que não abriu
@@ -562,7 +572,7 @@ impl Session<'_> {
     }
 
     /// Ctrl+Z: pausa o harness e o devtator, e o shell volta. O `fg` continua daqui.
-    fn suspend(&mut self, out: &mut Screen) -> io::Result<()> {
+    fn suspend(&mut self) -> io::Result<()> {
         self.harness.signal(libc::SIGSTOP);
         self.leave()?;
         pty::write_out(TITLE_BACK.as_bytes())?;
@@ -571,9 +581,15 @@ impl Session<'_> {
 
         pty::write_out(TITLE_SAVE.as_bytes())?;
         self.enter()?;
-        out.clear()?;
-        (self.size, self.dirty) = (terminal::size()?, true); // a janela pode ter mudado na pausa
+        self.measure()?; // a janela pode ter mudado na pausa
         self.harness.signal(libc::SIGCONT);
+        Ok(())
+    }
+
+    /// Lê o tamanho da janela e pede uma tela limpa.
+    fn measure(&mut self) -> io::Result<()> {
+        self.winch.store(false, Ordering::Relaxed); // antes de medir: se mudar de novo, o aviso volta
+        (self.size, self.stale, self.dirty) = (terminal::size()?, true, true);
         Ok(())
     }
 
@@ -669,6 +685,9 @@ impl Session<'_> {
         self.running = !at.shows_shell() && self.shell.as_ref().is_some_and(Term::busy);
         // o terminal mostra o quadro inteiro de uma vez, se souber fazer isso
         out.backend_mut().write_all(set_mode(2026, true).as_bytes())?;
+        if std::mem::take(&mut self.stale) {
+            out.resize(Rect::new(0, 0, self.size.0, self.size.1))?;
+        }
         out.draw(|f| {
             let t = &self.app.theme;
             let buf = f.buffer_mut();
@@ -782,9 +801,9 @@ impl Session<'_> {
                 if self.killed.load(Ordering::Relaxed) {
                     self.quit();
                 }
-                let size = terminal::size()?;
-                if size != self.size {
-                    (self.size, self.dirty) = (size, true);
+                // mesmo que o tamanho seja igual: ir e voltar depressa também estraga o que está na tela
+                if self.winch.load(Ordering::Relaxed) {
+                    self.measure()?;
                 }
                 match self.shell.as_ref().map(Term::state) {
                     Some(pty::State::Ended(_)) => self.end_shell(),
@@ -796,13 +815,13 @@ impl Session<'_> {
                         self.drain();
                         return Ok(status);
                     }
-                    pty::State::Stopped => self.suspend(out)?,
+                    pty::State::Stopped => self.suspend()?,
                     pty::State::Running if self.harness.closed => std::thread::sleep(Duration::from_millis(10)),
                     pty::State::Running => {}
                 }
             }
             if ready.keys && self.menu.is_none() {
-                self.read_keys(out)?;
+                self.read_keys()?;
             }
             // também quando o menu acabou de abrir ou a janela mudou: o crossterm guarda o aviso do
             // tamanho e, se uma tecla chega junto com ele, ela só aparece quando vier outra
@@ -884,7 +903,7 @@ impl Session<'_> {
 
     // ---- teclado e mouse ----
 
-    fn read_keys(&mut self, out: &mut Screen) -> io::Result<()> {
+    fn read_keys(&mut self) -> io::Result<()> {
         let mut buf = [0; 1 << 14];
         let n = pty::read_tty(&mut buf);
         if n == 0 {
@@ -892,7 +911,7 @@ impl Session<'_> {
             return Ok(());
         }
         if self.typing == Pane::Harness && buf[..n] == [CTRL_Z] && self.harness.reads_ctrl_z() {
-            return self.suspend(out);
+            return self.suspend();
         }
         let mut bytes = std::mem::take(&mut self.partial);
         bytes.extend_from_slice(&buf[..n]);
