@@ -34,7 +34,7 @@ Quem instala não conhece o devtator, então o harness abre pedindo permissão. 
 
 - [x] `install.sh` instala no Debian 12, no Ubuntu 22.04, no Fedora e no Alpine.
 - [x] Rodar de novo atualiza. Arquivo que não confere com o SHA-256 não é instalado.
-- [ ] A tag `v0.1.0` publica a versão, e o link fixo baixa o `.deb`.
+- [x] A tag `v0.1.0` publica a versão, e o link fixo baixa o `.deb`.
 
 ## Fora desta versão
 
