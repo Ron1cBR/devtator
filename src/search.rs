@@ -10,6 +10,7 @@ use ratatui::text::Line;
 
 use crate::Action;
 use crate::config::{self, Config};
+use crate::input;
 use crate::letters::{self, put};
 use crate::talks::{self, Talk};
 use crate::theme::{Theme, mix, truncate};
@@ -289,6 +290,11 @@ impl Search {
             KeyCode::Right | KeyCode::Char('/') if self.talk.is_some() => {} // conversa não tem subpasta
             KeyCode::Right | KeyCode::Char('/') => self.enter(),
             KeyCode::Left => self.up(),
+            _ if input::erases_word(key) => {
+                let start = self.query.trim_end().rfind(' ').map_or(0, |i| i + 1);
+                self.query.truncate(start);
+                self.refilter();
+            }
             KeyCode::Backspace if self.query.is_empty() => self.up(),
             KeyCode::Backspace => {
                 self.query.pop();

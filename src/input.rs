@@ -15,6 +15,16 @@ pub struct TextInput {
     pub cursor: usize,
 }
 
+/// Ctrl+Backspace, que muitos terminais mandam como Ctrl+H. O Alt e o Ctrl+W fazem o mesmo no shell.
+pub fn erases_word(key: KeyEvent) -> bool {
+    let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+    match key.code {
+        KeyCode::Backspace => ctrl || key.modifiers.contains(KeyModifiers::ALT),
+        KeyCode::Char('h' | 'w') => ctrl,
+        _ => false,
+    }
+}
+
 fn is_sep(c: char) -> bool {
     c == '/' || c == ' '
 }
@@ -65,6 +75,12 @@ impl TextInput {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let len = self.len();
         match key.code {
+            _ if erases_word(key) => {
+                let start = self.jump_left();
+                let range = self.byte(start)..self.byte(self.cursor);
+                self.text.replace_range(range, "");
+                self.cursor = start;
+            }
             KeyCode::Left if ctrl => self.cursor = self.jump_left(),
             KeyCode::Right if ctrl => self.cursor = self.jump_right(),
             KeyCode::Left => self.cursor = self.cursor.saturating_sub(1),
@@ -194,6 +210,13 @@ mod tests {
         assert_eq!((t.text.as_str(), t.cursor), ("/var/www/conf", 0));
         press(&mut t, KeyCode::Left, true);
         assert_eq!(t.cursor, 0); // não passa do começo
+        // apagar a palavra tira o mesmo que a seta pula
+        press(&mut t, KeyCode::Backspace, true);
+        press(&mut t, KeyCode::Char('e'), true);
+        press(&mut t, KeyCode::Backspace, true);
+        assert_eq!(t.text, "/var/www/");
+        press(&mut t, KeyCode::Char('h'), true); // como o Terminator manda
+        assert_eq!((t.text.as_str(), t.cursor), ("/var/", 5));
     }
 
     #[test]

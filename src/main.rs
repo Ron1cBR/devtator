@@ -1,14 +1,18 @@
+mod clipboard;
 mod config;
 mod diff;
+mod diff_path;
 mod filter;
 mod input;
 mod letters;
 mod menu;
 mod options;
+mod panes;
 mod projects;
 mod pty;
 mod search;
 mod session;
+mod shell_menu;
 mod start;
 mod syntax;
 mod talks;
@@ -275,6 +279,7 @@ fn open(app: &mut App) -> io::Result<ExitCode> {
         }
     }));
     let chosen = app.run(&mut terminal);
+    pty::mute_if_closed();
     send(MOUSE_OFF);
     ratatui::restore();
     match chosen? {

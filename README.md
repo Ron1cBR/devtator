@@ -84,8 +84,19 @@ rm ~/.local/bin/devtator ~/.local/bin/dev  # outras distros
 | `F3` | Git diff |
 | `F4` | Terminal |
 | `F5` | Troca o teclado entre a IA e o terminal |
+| `Shift+F3` | Escolhe a pasta do diff |
+| `Ctrl+C` no diff | Copia a seleção. Setas e `PgDn` rolam |
+| `Ctrl+Backspace` | Apaga a palavra inteira, na IA e no terminal |
 
-O mouse também funciona: clique nos botões, role o diff e arraste as divisões.
+| No terminal | |
+|---|---|
+| Arrastar | Seleciona e copia ao soltar. Cole com `Ctrl+Shift+V` |
+| Botão direito ou `F6` | Copiar, colar, dividir, ampliar e fechar |
+| `Shift+F5` | Próximo terminal |
+
+O mouse também funciona: clique nos botões, role o diff e arraste as divisões. Numa pasta sem git, o diff abre o repositório de dentro que mudou por último, e um clique no caminho escolhe outro: digite o começo do nome e `Tab` completa. Arrastar no terminal ou no código do diff seleciona e copia.
+
+Para copiar, o devtator usa o `xclip` (X11) ou o `wl-clipboard` (Wayland).
 
 ## Configurar
 

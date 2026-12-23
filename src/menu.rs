@@ -212,11 +212,18 @@ impl Menu {
             ("f3", "mostra o git diff ao lado"),
             ("f4", "mostra o terminal na pasta do projeto"),
             ("f5", "troca o teclado entre os dois"),
-            ("shift", "com o mouse, seleciona texto"),
+            ("shift+f3", "escolhe a pasta do diff"),
+            ("", ""),
+            ("", "no terminal"),
+            ("f6", "abre o menu dele, como o botão direito"),
+            ("shift+f5", "vai para o próximo terminal"),
+            ("arrastar", "seleciona e copia, no diff também"),
+            ("", ""),
+            ("shift", "com o mouse, seleciona o resto da tela"),
             ("esc", esc.as_str()),
         ];
         let area = f.area();
-        let (w, h) = (54.min(area.width), 15.min(area.height));
+        let (w, h) = (54.min(area.width), 22.min(area.height));
         let rect = Rect { x: letters::center(area, w), y: (area.height - h) / 2, width: w, height: h };
         t.fill(f, rect);
         let block: Block = t.panel(t.line).title_top(t.title(vec![t.bold("help")]));

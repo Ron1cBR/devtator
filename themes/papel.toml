@@ -22,6 +22,9 @@ accent = "#b4451f"
 #* Fundo da linha selecionada e do header.
 select = "#e6d9bf"
 
+#* Fundo do texto selecionado com o mouse, no terminal e no diff.
+marked = "#add6ff"
+
 #* Sucesso: salvo, encontrado.
 ok = "#4f7a28"
 

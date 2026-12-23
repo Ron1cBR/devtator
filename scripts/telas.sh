@@ -27,6 +27,6 @@ shot() {
 
 shot primeira-vez 33 "go('inicio')" &
 shot busca 28 "go('lista')" &
-shot sessao 38 "go('claude');toggle();tterm();run('git status');run('npm run dev');tl.push(['','GET /frete 200 em 9 ms',MUTED]);focus='claude';hsp=.7;top=12" &
+shot sessao 38 "go('claude');toggle();tterm();run('git status');splitT(1);run('npm run dev');tl.push(['','GET /frete 200 em 9 ms',MUTED]);focus='claude';hsp=.7;top=12" &
 shot menu 33 "go('claude');key('F2')" &
 wait

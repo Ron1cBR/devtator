@@ -27,7 +27,7 @@ Version: $version
 Architecture: amd64
 Maintainer: Mateus Gomes <mateusgomes9119@gmail.com>
 Installed-Size: $(du -sk "$pkg/usr" | cut -f1)
-Recommends: git
+Recommends: git, xclip | wl-clipboard
 Section: devel
 Priority: optional
 Homepage: https://github.com/mateusgomst/devtator

@@ -220,7 +220,7 @@ pub fn list_subdirs(dir: &Path) -> Vec<String> {
 }
 
 /// Pasta com `.git` (pasta, ou arquivo nos worktrees).
-fn is_project(dir: &Path) -> bool {
+pub fn is_project(dir: &Path) -> bool {
     dir.join(".git").exists()
 }
 

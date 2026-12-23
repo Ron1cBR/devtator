@@ -8,7 +8,7 @@ use std::io::{self, BufWriter, Read, Stdout, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::ExitStatusExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -25,19 +25,30 @@ use ratatui::text::Span;
 use signal_hook::consts::{SIGCHLD, SIGHUP, SIGTERM, SIGWINCH};
 
 use crate::diff::{self, Diff, Look, SIDE};
+use crate::diff_path::{self, DiffPath};
 use crate::filter::set_mode;
 use crate::letters::put;
 use crate::menu::{Answer, Menu};
+use crate::panes::{Cut, Id, Place, Shells};
+use crate::shell_menu::{self, Item, ShellMenu};
 use crate::term::Term;
 use crate::theme::{Theme, cut, mix};
-use crate::{App, BLINK, config, projects, pty, usage};
+use crate::{App, BLINK, clipboard, config, projects, pty, usage};
 
 /// As teclas do devtator nos terminais comuns, no console do Linux e no protocolo novo de teclado.
 const F2: [&[u8]; 4] = [b"\x1bOQ", b"\x1b[12~", b"\x1b[[B", b"\x1b[Q"];
 const F3: [&[u8]; 3] = [b"\x1bOR", b"\x1b[13~", b"\x1b[[C"];
 const F4: [&[u8]; 4] = [b"\x1bOS", b"\x1b[14~", b"\x1b[[D", b"\x1b[S"];
 const F5: [&[u8]; 2] = [b"\x1b[15~", b"\x1b[[E"];
+const F6: [&[u8]; 1] = [b"\x1b[17~"];
+const SHIFT_F3: [&[u8]; 2] = [b"\x1b[1;2R", b"\x1b[13;2~"];
+const SHIFT_F5: [&[u8]; 1] = [b"\x1b[15;2~"];
+const CTRL_C: u8 = 0x03;
 const CTRL_Z: u8 = 0x1a;
+/// O que o emulador manda no Ctrl+Backspace. Para o shell e o Claude é o mesmo que apagar uma letra.
+const CTRL_BACKSPACE: u8 = 0x08;
+/// Alt+Backspace: no shell e no Claude, apaga a palavra.
+const ERASE_WORD: &[u8] = b"\x1b\x7f";
 /// O terminal de verdade ganhou e perdeu o foco.
 const FOCUS_IN: &[u8] = b"\x1b[I";
 const FOCUS_OUT: &[u8] = b"\x1b[O";
@@ -74,9 +85,9 @@ const SYNC_WAIT: Duration = Duration::from_millis(100);
 /// Arrastando a divisão, os programas são avisados do tamanho novo só de vez em quando: eles
 /// redesenham tudo.
 const RESIZE: Duration = Duration::from_millis(60);
-/// Dois cliques na divisão ou na barra dentro deste tempo voltam à metade.
+/// Dois cliques dentro deste tempo: numa divisão voltam à metade, num terminal selecionam a palavra.
 const DOUBLE: Duration = Duration::from_millis(400);
-/// Quanto esperar o harness fechar sozinho depois do quit.
+/// Quanto esperar o harness ou um terminal fechar sozinho.
 const QUIT_WAIT: Duration = Duration::from_secs(3);
 /// Depois que algo escreve, quanto esperar para reler a branch.
 const INFO_WAIT: Duration = Duration::from_secs(1);
@@ -99,7 +110,7 @@ fn title(label: &str) -> String {
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Pane {
     Harness,
-    Shell,
+    Shell(Id),
 }
 
 /// O que está aberto e como a tela está dividida.
@@ -142,14 +153,6 @@ impl Layout {
 
     fn shows_shell(&self) -> bool {
         self.shell.is_some_and(|r| r.height > 0)
-    }
-
-    /// A área de um programa, se ela está à vista. O terminal tem uma coluna de margem.
-    fn pane(&self, pane: Pane) -> Option<Rect> {
-        match pane {
-            Pane::Harness => (!self.covered()).then_some(self.harness),
-            Pane::Shell => self.shell.filter(|r| r.height > 0 && r.width > 1).map(|r| Rect { x: r.x + 1, width: r.width - 1, ..r }),
-        }
     }
 }
 
@@ -251,8 +254,12 @@ enum Input {
     Menu,
     Diff,
     Shell,
-    /// Trocar o teclado de lugar. A tecla vai junto: sem terminal aberto, ela é do harness.
+    /// Trocar o teclado de lugar, ir para o próximo terminal e abrir o menu dele. A tecla vai junto:
+    /// sem terminal aberto, ela é do harness.
     Swap(&'static [u8]),
+    Next(&'static [u8]),
+    ShellMenu(&'static [u8]),
+    DiffPath,
     /// Código do botão, coluna e linha a partir de zero, e se soltou.
     Mouse(u16, u16, u16, bool),
 }
@@ -313,7 +320,10 @@ fn split_input(bytes: &[u8], replies: bool) -> (Vec<Input>, Vec<u8>) {
             .or_else(|| starts(&F2).map(|k| (Input::Menu, k)))
             .or_else(|| starts(&F3).map(|k| (Input::Diff, k)))
             .or_else(|| starts(&F4).map(|k| (Input::Shell, k)))
-            .or_else(|| starts(&F5).map(|k| (Input::Swap(k), k)));
+            .or_else(|| starts(&F5).map(|k| (Input::Swap(k), k)))
+            .or_else(|| starts(&F6).map(|k| (Input::ShellMenu(k), k)))
+            .or_else(|| starts(&SHIFT_F3).map(|k| (Input::DiffPath, k)))
+            .or_else(|| starts(&SHIFT_F5).map(|k| (Input::Next(k), k)));
         if let Some((input, key)) = key {
             out.push(input);
             i += key.len();
@@ -338,6 +348,10 @@ enum Spot {
     Split,
     Bar,
     Diff,
+    /// A pasta de onde o diff vem.
+    DiffPath,
+    /// A linha entre dois terminais.
+    Line(usize),
     Pane(Pane),
 }
 
@@ -346,8 +360,13 @@ enum Spot {
 enum Grab {
     None,
     Pane(Pane),
+    /// Selecionando o texto de um terminal.
+    Select(Id),
+    /// Selecionando o código do diff.
+    Code,
     Split,
     Bar,
+    Line(usize),
     Scroll,
 }
 
@@ -359,6 +378,12 @@ struct OpenMenu {
     menu: Menu,
     eye: bool,
     blink: Instant,
+}
+
+/// O que está aberto por cima, junto do que foi clicado. Como no menu, o teclado e o mouse são dele.
+enum Pop {
+    Shell(ShellMenu),
+    DiffPath(DiffPath),
 }
 
 struct Session<'a> {
@@ -374,13 +399,17 @@ struct Session<'a> {
 
     harness: Term,
     /// Só existe depois do primeiro F4. Escondido, continua rodando.
-    shell: Option<Term>,
+    shells: Option<Shells>,
+    /// Os que saíram da tela e ainda não terminaram.
+    ending: Vec<(Term, Instant)>,
     shell_open: bool,
     shell_last: bool,
-    /// O terminal está fora da vista com algo rodando. Vale o que foi desenhado por último.
+    /// Há um terminal fora da vista com algo rodando. Vale o que foi desenhado por último.
     running: bool,
     /// Quem está com o teclado.
     typing: Pane,
+    /// O último clique foi no diff: copiar e rolar são dele. Qualquer outra tecla volta para o `typing`.
+    on_diff: bool,
     /// Quem fez a última pergunta ao terminal, e quando.
     asked: Option<(Pane, Instant)>,
     modes: libc::termios,
@@ -397,15 +426,22 @@ struct Session<'a> {
     partial: Vec<u8>,
 
     menu: Option<OpenMenu>,
+    pop: Option<Pop>,
     diff: Option<Diff>,
+    /// De onde o diff vem. Continua valendo depois de fechar o painel.
+    diff_dir: PathBuf,
     split: f32,
     bar: f32,
     grab: Grab,
     hover: Spot,
     clicked: (Spot, Instant),
+    /// O último clique num texto: onde, quantos seguidos e quando.
+    taps: (Position, u8, Instant),
 
     /// Algo mudou e ainda não foi desenhado.
     dirty: bool,
+    /// A mudança veio da pessoa: desenhar já.
+    hurry: bool,
     drawn: Instant,
     quitting: Option<Instant>,
 }
@@ -438,11 +474,13 @@ pub fn run(app: &mut App, dir: &Path, cmd: &str) -> io::Result<u8> {
         branch: config::git_branch(dir),
         info_at: None,
         harness,
-        shell: None,
+        shells: None,
+        ending: Vec::new(),
         shell_open: false,
         shell_last: false,
         running: false,
         typing: Pane::Harness,
+        on_diff: false,
         asked: None,
         modes,
         signals,
@@ -452,13 +490,17 @@ pub fn run(app: &mut App, dir: &Path, cmd: &str) -> io::Result<u8> {
         stale: false,
         partial: Vec::new(),
         menu: None,
+        pop: None,
         diff: None,
+        diff_dir: dir.to_path_buf(),
         split: HALF,
         bar: HALF,
         grab: Grab::None,
         hover: Spot::None,
         clicked: (Spot::None, long_ago),
+        taps: (Position::ORIGIN, 0, long_ago),
         dirty: true,
+        hurry: false,
         drawn: long_ago,
         quitting: None,
     };
@@ -467,7 +509,11 @@ pub fn run(app: &mut App, dir: &Path, cmd: &str) -> io::Result<u8> {
     // e o que o layout calculou com o tamanho de antes cairia fora da tela
     let viewport = Viewport::Fixed(Rect::new(0, 0, size.0, size.1));
     let backend = CrosstermBackend::new(BufWriter::with_capacity(1 << 16, io::stdout()));
-    let result = Terminal::with_options(backend, TerminalOptions { viewport }).and_then(|mut out| session.run(&mut out));
+    let result = Terminal::with_options(backend, TerminalOptions { viewport }).and_then(|mut out| {
+        let result = session.run(&mut out);
+        pty::mute_if_closed(); // antes de soltar o `out`, que ainda escreve
+        result
+    });
     session.leave()?;
     // o que o harness deixou na tela normal fica no terminal depois de sair, com o histórico.
     // Ex.: a conversa do Codex, ou o erro de um comando que não abriu
@@ -504,23 +550,49 @@ impl Session<'_> {
 
     // ---- os programas ----
 
-    /// O programa daquele lado. Sem terminal aberto, é sempre o harness.
+    /// O programa daquele lado. Se o terminal já fechou, é o harness.
     fn pane(&self, pane: Pane) -> &Term {
-        match (&self.shell, pane) {
-            (Some(shell), Pane::Shell) => shell,
-            _ => &self.harness,
+        match pane {
+            Pane::Shell(id) => self.shells.as_ref().and_then(|s| s.get(id)).unwrap_or(&self.harness),
+            Pane::Harness => &self.harness,
         }
     }
 
     fn pane_mut(&mut self, pane: Pane) -> &mut Term {
-        match (&mut self.shell, pane) {
-            (Some(shell), Pane::Shell) => shell,
-            _ => &mut self.harness,
+        match pane {
+            Pane::Shell(id) => self.shells.as_mut().and_then(|s| s.get_mut(id)).unwrap_or(&mut self.harness),
+            Pane::Harness => &mut self.harness,
+        }
+    }
+
+    fn shell_ids(&self) -> Vec<Id> {
+        self.shells.iter().flat_map(Shells::iter).map(|(id, _)| id).collect()
+    }
+
+    /// O terminal que está com o teclado, ou o último que esteve.
+    fn active(&self) -> Pane {
+        self.shells.as_ref().map_or(Pane::Harness, |s| Pane::Shell(s.active))
+    }
+
+    /// Onde ficou cada terminal.
+    fn place(&self, at: &Layout) -> Place {
+        match (&self.shells, at.shell) {
+            (Some(shells), Some(area)) => shells.place(area),
+            _ => Place::default(),
+        }
+    }
+
+    /// A área de um programa, se ela está à vista.
+    fn area(&self, at: &Layout, pane: Pane) -> Option<Rect> {
+        match pane {
+            Pane::Harness => (!at.covered()).then_some(at.harness),
+            Pane::Shell(id) => self.place(at).pane(id),
         }
     }
 
     /// Passa o teclado para `pane`: desfaz no terminal os ajustes de um e refaz os do outro.
     fn focus(&mut self, pane: Pane) {
+        self.dirty |= std::mem::take(&mut self.on_diff);
         if pane == self.typing {
             return;
         }
@@ -535,10 +607,13 @@ impl Session<'_> {
             }
         }
         (self.typing, self.dirty) = (pane, true);
+        if let (Pane::Shell(id), Some(shells)) = (pane, &mut self.shells) {
+            shells.active = id;
+        }
     }
 
     fn read(&mut self, pane: Pane) -> bool {
-        let shown = self.layout().pane(pane).is_some();
+        let shown = self.area(&self.layout(), pane).is_some();
         let typing = self.typing == pane;
         let heard = self.pane_mut(pane).read(typing, FRAME);
         if heard.asked {
@@ -552,8 +627,15 @@ impl Session<'_> {
             }
         }
         // fora da vista, só o ponto do botão pode mudar
-        self.dirty |= pane == Pane::Shell && !shown && self.running != self.pane(pane).busy();
+        if !shown && matches!(pane, Pane::Shell(_)) {
+            self.dirty |= self.running != self.hidden_busy(&self.layout());
+        }
         heard.changed
+    }
+
+    /// Os terminais estão fora da vista com algo rodando?
+    fn hidden_busy(&self, at: &Layout) -> bool {
+        !at.shows_shell() && self.shells.as_ref().is_some_and(Shells::busy)
     }
 
     /// O resto da saída do harness, depois que ele terminou. No quit, espera os processos dele que
@@ -607,7 +689,7 @@ impl Session<'_> {
         Open {
             diff: self.diff.as_ref().map(|_| min),
             shell: self.shell_open,
-            typing: self.typing == Pane::Shell,
+            typing: matches!(self.typing, Pane::Shell(_)),
             shell_last: self.shell_last,
             split: self.split,
             bar: self.bar,
@@ -632,11 +714,12 @@ impl Session<'_> {
         let shown = self.layout().shows_diff();
         match self.diff.take() {
             Some(diff) if shown => {
+                self.diff_dir = diff.dir().to_path_buf();
                 diff.close();
-                self.dirty = true;
+                (self.on_diff, self.dirty) = (false, true);
             }
             open => {
-                self.diff = open.or_else(|| Diff::new(self.dir).ok());
+                self.diff = open.or_else(|| Diff::new(&self.diff_dir).ok());
                 self.raise(false);
                 if !self.layout().shows_diff() {
                     self.focus(Pane::Harness); // o terminal, com o teclado, cobria o diff
@@ -645,7 +728,26 @@ impl Session<'_> {
         }
     }
 
-    /// Mostra o terminal. Se ele já está à vista, esconde, sem fechar.
+    /// Abre o campo que troca a pasta do diff.
+    fn edit_diff_path(&mut self) {
+        if !self.layout().shows_diff() {
+            self.toggle_diff();
+        }
+        if self.layout().shows_diff() {
+            self.open_pop(Pop::DiffPath(DiffPath::new(self.dir)));
+        }
+    }
+
+    fn open_diff(&mut self, dir: &Path) {
+        if let Ok(new) = Diff::new(dir) {
+            if let Some(old) = self.diff.replace(new) {
+                old.close();
+            }
+            (self.diff_dir, self.dirty) = (dir.to_path_buf(), true);
+        }
+    }
+
+    /// Mostra os terminais. Se já estão à vista, esconde, sem fechar.
     fn toggle_shell(&mut self) {
         if !self.layout().shows_shell() {
             return self.show_shell();
@@ -654,35 +756,81 @@ impl Session<'_> {
         (self.shell_open, self.dirty) = (false, true);
     }
 
-    /// Mostra o terminal e passa o teclado para ele. Na primeira vez, abre o shell.
+    /// Mostra os terminais e passa o teclado para o último usado. Na primeira vez, abre o shell.
     fn show_shell(&mut self) {
         self.raise(true);
-        if self.shell.is_none() {
+        if self.shells.is_none() {
             let at = layout(self.size, Open { shell: true, typing: true, ..self.open() });
-            let size = at.pane(Pane::Shell).map_or((1, 1), |r| (r.width, r.height));
-            self.shell = Term::open(SHELL, self.dir, size, &self.modes).ok();
+            // a mesma margem de uma coluna do `Place`
+            let size = at.shell.map_or((1, 1), |r| (r.width.saturating_sub(1), r.height));
+            self.shells = Term::open(SHELL, self.dir, size, &self.modes).ok().map(Shells::new);
         }
-        self.shell_open = self.shell.is_some();
+        self.shell_open = self.shells.is_some();
         if self.shell_open {
-            self.focus(Pane::Shell);
+            self.focus(self.active());
         }
     }
 
-    /// O shell terminou. Devolve a memória: o histórico dele pode ter alguns megabytes.
-    fn end_shell(&mut self) {
-        self.focus(Pane::Harness);
-        (self.shell, self.shell_open, self.dirty) = (None, false, true);
-        if self.grab == Grab::Pane(Pane::Shell) || self.grab == Grab::Bar {
-            self.grab = Grab::None;
+    /// Passa o teclado para o próximo terminal.
+    fn next_shell(&mut self) {
+        let shown = self.layout().shows_shell() && self.typing != Pane::Harness;
+        match self.shells.as_ref().map(Shells::next) {
+            Some(id) if shown => self.focus(Pane::Shell(id)),
+            _ => self.show_shell(),
         }
-        diff::give_back();
+    }
+
+    /// Divide o espaço do terminal `id`. O novo abre na pasta em que ele está.
+    fn split_shell(&mut self, id: Id, cut: Cut) {
+        let dir = self.pane(Pane::Shell(id)).dir().unwrap_or_else(|| self.dir.to_path_buf());
+        // o tamanho certo chega logo em seguida, pelo `fit`
+        let Ok(term) = Term::open(SHELL, &dir, self.pane(Pane::Shell(id)).size(), &self.modes) else { return };
+        if let Some(shells) = &mut self.shells {
+            let new = shells.split(id, cut, term);
+            self.focus(Pane::Shell(new));
+        }
+        self.dirty = true;
+    }
+
+    /// Tira o terminal da tela. Devolve ele, para quem fecha pelo menu esperar ele terminar.
+    fn end_shell(&mut self, id: Id) -> Option<Term> {
+        let near = self.shells.as_mut()?.leave(id);
+        if self.typing == Pane::Shell(id) {
+            self.focus(near.map_or(Pane::Harness, Pane::Shell)); // antes de sair: desfaz os ajustes dele
+        }
+        let term = self.shells.as_mut()?.take(id);
+        if near.is_none() {
+            (self.shells, self.shell_open) = (None, false);
+        }
+        // as linhas mudaram de número, e nada pode ficar apontando para quem saiu
+        if matches!(self.grab, Grab::Pane(Pane::Shell(_)) | Grab::Select(_) | Grab::Bar | Grab::Line(_)) {
+            self.let_go();
+        }
+        if matches!(&self.pop, Some(Pop::Shell(menu)) if menu.id == id) {
+            self.pop = None;
+        }
+        self.asked = self.asked.filter(|(pane, _)| *pane != Pane::Shell(id));
+        (self.hover, self.dirty) = (Spot::None, true);
+        term
+    }
+
+    fn close_shell(&mut self, id: Id) {
+        if let Some(term) = self.end_shell(id) {
+            term.signal(SIGHUP);
+            self.ending.push((term, Instant::now()));
+        }
     }
 
     // ---- desenho ----
 
     fn draw(&mut self, out: &mut Screen) -> io::Result<()> {
         let at = self.layout();
-        self.running = !at.shows_shell() && self.shell.as_ref().is_some_and(Term::busy);
+        if matches!(self.pop, Some(Pop::DiffPath(_))) && !at.shows_diff() {
+            self.pop = None; // a janela encolheu e o diff saiu da vista
+        }
+        self.hurry = false;
+        self.running = self.hidden_busy(&at);
+        let place = self.place(&at);
         // o terminal mostra o quadro inteiro de uma vez, se souber fazer isso
         out.backend_mut().write_all(set_mode(2026, true).as_bytes())?;
         if std::mem::take(&mut self.stale) {
@@ -692,7 +840,7 @@ impl Session<'_> {
             let t = &self.app.theme;
             let buf = f.buffer_mut();
             if let (true, Some(area), Some(diff)) = (at.shows_diff(), at.diff, &mut self.diff) {
-                diff.draw(buf, t, Look::new(&self.app.config), area);
+                diff.draw(buf, t, Look::new(&self.app.config), area, self.hover == Spot::DiffPath);
             }
             if let Some(x) = at.split {
                 draw_split(buf, t, x, at.harness, self.hover == Spot::Split || self.grab == Grab::Split);
@@ -700,13 +848,27 @@ impl Session<'_> {
             if let Some(bar) = at.bar {
                 draw_bar(buf, t, bar, self.hover == Spot::Bar || self.grab == Grab::Bar);
             }
+            for (i, line) in place.lines.iter().enumerate() {
+                let active = self.hover == Spot::Line(i) || self.grab == Grab::Line(i);
+                match line.cut {
+                    Cut::Side => draw_split(buf, t, line.rect.x, line.rect, active),
+                    Cut::Below => draw_bar(buf, t, line.rect, active),
+                }
+            }
+            for line in &place.lines {
+                join(buf, line.rect, line.cut);
+            }
             let mut cursor = None;
-            let shell = self.shell.as_ref().map(|shell| (Pane::Shell, shell));
-            for (pane, term) in [Some((Pane::Harness, &self.harness)), shell].into_iter().flatten() {
-                let Some(area) = at.pane(pane) else { continue };
-                term.draw(buf, area);
+            let shells = self.shells.iter().flat_map(Shells::iter).map(|(id, term)| (Pane::Shell(id), term));
+            for (pane, term) in std::iter::once((Pane::Harness, &self.harness)).chain(shells) {
+                let area = match pane {
+                    Pane::Harness => (!at.covered()).then_some(at.harness),
+                    Pane::Shell(id) => place.pane(id),
+                };
+                let Some(area) = area else { continue };
+                term.draw(buf, t, area);
                 let Some(spot) = cursor_in(term.screen(), area) else { continue };
-                if pane == self.typing {
+                if pane == self.typing && !self.on_diff {
                     cursor = Some(spot);
                 } else {
                     buf[spot].set_bg(t.line); // apagado: o teclado está no outro
@@ -729,6 +891,10 @@ impl Session<'_> {
                 t.dim(buf);
                 let name = crate::search::harness_name(&self.app.config.harness);
                 open.menu.draw(f, t, &name, open.eye);
+            } else if let Some(Pop::Shell(menu)) = &self.pop {
+                menu.draw(f, t);
+            } else if let (Some(Pop::DiffPath(path)), Some(area)) = (&self.pop, at.diff) {
+                path.draw(f, t, area);
             } else if let Some(cursor) = cursor {
                 f.set_cursor_position(cursor);
             }
@@ -741,33 +907,37 @@ impl Session<'_> {
 
     /// Quando desenhar: já, ou depois de completar o intervalo entre quadros. None = nada a desenhar.
     fn draw_at(&self) -> Option<Instant> {
-        let shell = self.shell.as_ref().is_some_and(|shell| self.shell_open && shell.filter.sync);
-        let wait = if self.harness.filter.sync || shell { SYNC_WAIT } else { FRAME };
+        let shell = self.shell_open && self.shells.iter().flat_map(Shells::iter).any(|(_, term)| term.filter.sync);
+        // o que a pessoa acabou de fazer não espera o quadro de um programa ficar pronto
+        let wait = if !self.hurry && (self.harness.filter.sync || shell) { SYNC_WAIT } else { FRAME };
         self.dirty.then(|| self.drawn + wait)
     }
 
     /// O tamanho que cada programa deve ter agora. O que está escondido fica com o que tinha.
     fn wanted(&self, pane: Pane) -> Option<(u16, u16)> {
         let at = self.layout();
-        let area = if pane == Pane::Harness { Some(at.harness) } else { at.pane(pane) };
+        let area = if pane == Pane::Harness { Some(at.harness) } else { self.area(&at, pane) };
         area.map(|r| (r.width, r.height))
     }
 
     /// Quando avisar um programa do tamanho novo.
     fn resize_at(&self, pane: Pane) -> Option<Instant> {
-        if pane == Pane::Shell && self.shell.is_none() {
-            return None;
-        }
-        let wait = if matches!(self.grab, Grab::Split | Grab::Bar) { RESIZE } else { Duration::ZERO };
+        let wait = if matches!(self.grab, Grab::Split | Grab::Bar | Grab::Line(_)) { RESIZE } else { Duration::ZERO };
         self.wanted(pane).and_then(|size| self.pane(pane).resize_at(size, wait))
+    }
+
+    /// O harness e todos os terminais.
+    fn panes(&self) -> Vec<Pane> {
+        std::iter::once(Pane::Harness).chain(self.shell_ids().into_iter().map(Pane::Shell)).collect()
     }
 
     /// Avisa os programas quando o espaço deles muda.
     fn fit(&mut self) {
-        for pane in [Pane::Harness, Pane::Shell] {
+        for pane in self.panes() {
             if self.resize_at(pane).is_some_and(|t| t <= Instant::now()) {
                 if let Some(size) = self.wanted(pane) {
-                    self.pane_mut(pane).resize(size);
+                    // o harness se redesenha sozinho; quem precisa é a saída que já passou no terminal
+                    self.pane_mut(pane).resize(size, matches!(pane, Pane::Shell(_)));
                     self.dirty = true;
                 }
             }
@@ -783,13 +953,14 @@ impl Session<'_> {
                 self.draw(out)?;
             }
             let ready = self.wait()?;
+            let waiting = self.dirty;
 
             if ready.harness {
                 self.read(Pane::Harness);
             }
-            if ready.shell {
-                self.read(Pane::Shell);
-                if let Some(shell) = self.shell.as_ref().filter(|shell| shell.closed) {
+            for id in ready.shells {
+                self.read(Pane::Shell(id));
+                if let Some(shell) = self.shells.as_ref().and_then(|s| s.get(id)).filter(|shell| shell.closed) {
                     shell.signal(SIGHUP); // quase sempre já saiu. O aviso de que terminou vem por sinal
                 }
             }
@@ -805,10 +976,15 @@ impl Session<'_> {
                 if self.winch.load(Ordering::Relaxed) {
                     self.measure()?;
                 }
-                match self.shell.as_ref().map(Term::state) {
-                    Some(pty::State::Ended(_)) => self.end_shell(),
-                    Some(pty::State::Stopped) => self.pane(Pane::Shell).signal(libc::SIGCONT),
-                    Some(pty::State::Running) | None => {}
+                for id in self.shell_ids() {
+                    match self.pane(Pane::Shell(id)).state() {
+                        pty::State::Ended(_) => {
+                            drop(self.end_shell(id));
+                            diff::give_back(); // o histórico dele pode ter alguns megabytes
+                        }
+                        pty::State::Stopped => self.pane(Pane::Shell(id)).signal(libc::SIGCONT),
+                        pty::State::Running => {}
+                    }
                 }
                 match self.harness.state() {
                     pty::State::Ended(status) => {
@@ -820,14 +996,19 @@ impl Session<'_> {
                     pty::State::Running => {}
                 }
             }
-            if ready.keys && self.menu.is_none() {
+            if ready.keys && self.menu.is_none() && self.pop.is_none() {
                 self.read_keys()?;
             }
             // também quando o menu acabou de abrir ou a janela mudou: o crossterm guarda o aviso do
             // tamanho e, se uma tecla chega junto com ele, ela só aparece quando vier outra
             if self.menu.is_some() && (ready.keys || ready.signal) {
                 self.menu_input()?;
+            } else if self.pop.is_some() && (ready.keys || ready.signal) {
+                self.pop_input()?;
             }
+            // o que a tecla mudou no programa ainda vem; aqui é só o que mudou no devtator
+            let ours = self.pop.is_some() || self.menu.is_some() || self.grab != Grab::None;
+            self.hurry |= ready.keys && self.dirty && (ours || !waiting);
             self.tick();
         }
     }
@@ -851,6 +1032,17 @@ impl Session<'_> {
             self.dirty |= branch != self.branch;
             self.branch = branch;
         }
+        if !self.ending.is_empty() {
+            self.ending.retain(|(term, since)| {
+                if since.elapsed() > QUIT_WAIT {
+                    term.signal(libc::SIGKILL);
+                }
+                !matches!(term.state(), pty::State::Ended(_))
+            });
+            if self.ending.is_empty() {
+                diff::give_back();
+            }
+        }
         if self.quitting.is_some_and(|t| t.elapsed() > QUIT_WAIT) {
             self.harness.signal(libc::SIGKILL);
         }
@@ -859,27 +1051,28 @@ impl Session<'_> {
     /// Espera teclas, saída dos programas, um sinal, o git ou a hora de fazer algo.
     /// Todo prazo daqui tem que sumir ou andar depois de atendido, senão o loop nunca dorme.
     fn wait(&mut self) -> io::Result<Ready> {
+        let resize = self.panes().into_iter().filter_map(|pane| self.resize_at(pane)).min();
         let next = [
             self.draw_at(),
-            self.resize_at(Pane::Harness),
-            self.resize_at(Pane::Shell),
+            resize,
             self.info_at,
             self.menu.as_ref().map(|m| m.blink + BLINK),
             self.diff.as_ref().and_then(Diff::next),
-            self.quitting.map(|_| Instant::now() + Duration::from_millis(200)),
+            (self.quitting.is_some() || !self.ending.is_empty()).then(|| Instant::now() + Duration::from_millis(200)),
         ];
         let wait = next.into_iter().flatten().min().map(|t| t.saturating_duration_since(Instant::now()));
         // arredonda para cima: acordar antes da hora só gastaria outra volta
         let ms = wait.map_or(-1, |t| t.as_micros().div_ceil(1000) as i32);
 
         let entry = |fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
-        let mut fds = [
+        let ids = self.shell_ids();
+        let mut fds = vec![
             entry(0),
-            self.harness.waits(),
-            self.shell.as_ref().map_or(entry(-1), Term::waits),
             entry(self.signals.as_raw_fd()),
             entry(self.diff.as_ref().map_or(-1, |d| d.fd())),
+            self.harness.waits(),
         ];
+        fds.extend(self.shells.iter().flat_map(Shells::iter).map(|(_, term)| term.waits()));
         // SAFETY: `fds` é um vetor local.
         if unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, ms) } < 0 {
             let e = io::Error::last_os_error();
@@ -891,14 +1084,19 @@ impl Session<'_> {
         if fds[0].revents & (libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) != 0 {
             return Err(io::Error::other("o terminal fechou"));
         }
-        for (fd, pane) in [(fds[1], Pane::Harness), (fds[2], Pane::Shell)] {
+        for (fd, pane) in fds[3..].iter().zip(self.panes()) {
             if fd.revents & libc::POLLOUT != 0 {
                 self.pane_mut(pane).flush();
             }
         }
-        let [keys, harness, shell, signal, diff] =
-            fds.map(|fd| fd.revents & (libc::POLLIN | libc::POLLHUP | libc::POLLERR) != 0);
-        Ok(Ready { keys, harness, shell, signal, diff })
+        let ready = |fd: &libc::pollfd| fd.revents & (libc::POLLIN | libc::POLLHUP | libc::POLLERR) != 0;
+        Ok(Ready {
+            keys: ready(&fds[0]),
+            signal: ready(&fds[1]),
+            diff: ready(&fds[2]),
+            harness: ready(&fds[3]),
+            shells: ids.into_iter().zip(&fds[4..]).filter(|(_, fd)| ready(fd)).map(|(id, _)| id).collect(),
+        })
     }
 
     // ---- teclado e mouse ----
@@ -921,6 +1119,7 @@ impl Session<'_> {
         self.partial = partial;
         for input in inputs {
             match input {
+                Input::Keys(keys) if self.diff_key(&keys) => {}
                 Input::Keys(keys) => self.press(&keys),
                 Input::Reply(bytes) => {
                     let term = self.pane_mut(asker.map_or(self.typing, |(pane, _)| pane));
@@ -930,24 +1129,62 @@ impl Session<'_> {
                 Input::Menu => self.open_menu(),
                 Input::Diff => self.toggle_diff(),
                 Input::Shell => self.toggle_shell(),
-                Input::Swap(key) => match (self.typing, &self.shell) {
-                    (Pane::Shell, _) => self.focus(Pane::Harness),
+                Input::Swap(_) if self.on_diff => self.focus(self.typing),
+                Input::Swap(key) => match (self.typing, &self.shells) {
+                    (Pane::Shell(_), _) => self.focus(Pane::Harness),
                     (Pane::Harness, Some(_)) => self.show_shell(),
                     (Pane::Harness, None) => self.press(key),
                 },
+                Input::Next(key) if self.shells.is_none() => self.press(key),
+                Input::Next(_) => self.next_shell(),
+                Input::ShellMenu(key) => match self.typing {
+                    Pane::Harness => self.press(key),
+                    Pane::Shell(id) => self.open_shell_menu(id, None),
+                },
+                Input::DiffPath => self.edit_diff_path(),
                 Input::Mouse(b, x, y, up) => self.mouse(b, x, y, up),
             }
         }
         Ok(())
     }
 
+    /// As teclas do diff, depois de um clique nele. Devolve false se elas são do programa.
+    fn diff_key(&mut self, keys: &[u8]) -> bool {
+        let Some(diff) = self.diff.as_mut().filter(|_| self.on_diff) else { return false };
+        // sem nada selecionado o Ctrl+C também fica aqui: interromper o Claude ou um comando sem
+        // querer seria pior
+        if keys.iter().all(|k| *k == CTRL_C) {
+            if let Some(text) = diff.selected() {
+                clipboard::copy(&text);
+            }
+            return true;
+        }
+        if diff.key(keys) {
+            self.dirty = true;
+            return true;
+        }
+        // o aviso de que a janela ganhou ou perdeu o foco não é uma tecla
+        if keys != FOCUS_IN && keys != FOCUS_OUT {
+            (self.on_diff, self.dirty) = (false, true);
+        }
+        false
+    }
+
     /// Teclas para quem está com o teclado.
     fn press(&mut self, keys: &[u8]) {
+        let shell = matches!(self.typing, Pane::Shell(_));
         let term = self.pane_mut(self.typing);
-        term.push(keys);
+        // segurar a tecla manda várias de uma vez
+        let erase = !keys.is_empty() && keys.iter().all(|k| *k == CTRL_BACKSPACE);
+        // num programa aberto pelo shell (vim) a tecla é dele
+        if erase && term.edits_line() && !(shell && term.busy()) {
+            term.push(&ERASE_WORD.repeat(keys.len()));
+        } else {
+            term.push(keys);
+        }
         term.flush();
-        let scrolled = term.look_back(0);
-        self.dirty |= scrolled;
+        let changed = term.look_back(0) | term.deselect();
+        self.dirty |= changed;
     }
 
     /// O que está em (x, y). `press`: a divisão aceita uma coluna de erro.
@@ -962,9 +1199,16 @@ impl Session<'_> {
         match () {
             _ if at.split.is_some_and(|s| x.abs_diff(s) <= press as u16) => Spot::Split,
             _ if inside(at.bar) => Spot::Bar,
-            _ if inside(at.diff) => Spot::Diff,
-            _ if inside(at.shell) => Spot::Pane(Pane::Shell),
-            _ if inside(at.pane(Pane::Harness)) => Spot::Pane(Pane::Harness),
+            _ if inside(at.diff) => match &self.diff {
+                Some(diff) if diff.on_path(x, y) => Spot::DiffPath,
+                _ => Spot::Diff,
+            },
+            _ if inside(at.shell) => {
+                let place = self.place(at);
+                let line = place.line_at(here, press).map(Spot::Line);
+                line.or(place.at(here).map(|id| Spot::Pane(Pane::Shell(id)))).unwrap_or(Spot::None)
+            }
+            _ if inside(self.area(at, Pane::Harness)) => Spot::Pane(Pane::Harness),
             _ => Spot::None,
         }
     }
@@ -974,7 +1218,7 @@ impl Session<'_> {
         let (moving, wheel) = (b & 32 != 0, b & 64 != 0);
         let press = !moving && !wheel && !up && b & 3 == 0;
         if moving && b & 3 == 3 {
-            self.grab = Grab::None; // andou sem botão: o aviso de que soltou se perdeu
+            self.let_go(); // andou sem botão: o aviso de que soltou se perdeu
         }
 
         match self.grab {
@@ -985,12 +1229,39 @@ impl Session<'_> {
                 }
                 return;
             }
+            Grab::Select(id) => {
+                if up && !wheel {
+                    self.let_go();
+                } else if let Some(area) = self.area(&at, Pane::Shell(id)) {
+                    self.pane_mut(Pane::Shell(id)).extend(area, x, y);
+                }
+                self.dirty = true;
+                return;
+            }
+            Grab::Code => {
+                if up && !wheel {
+                    self.let_go();
+                } else if let Some(diff) = &mut self.diff {
+                    if wheel {
+                        diff.wheel(x, y, b & 1 == 1);
+                    }
+                    diff.extend(x, y);
+                }
+                self.dirty = true;
+                return;
+            }
             Grab::None => {}
             grab => {
                 match grab {
                     _ if up => self.grab = Grab::None,
                     Grab::Split => self.split = x as f32 / self.size.0.max(1) as f32,
                     Grab::Bar => self.drag_bar(&at, y),
+                    Grab::Line(i) => {
+                        let line = self.place(&at).lines.get(i).copied();
+                        if let (Some(line), Some(shells)) = (line, &mut self.shells) {
+                            shells.drag(i, line.at(x, y));
+                        }
+                    }
                     _ => {
                         if let Some(diff) = &mut self.diff {
                             diff.drag(y);
@@ -1007,6 +1278,22 @@ impl Session<'_> {
         let hover = if matches!(spot, Spot::Pane(_) | Spot::Diff) { Spot::None } else { spot };
         if hover != self.hover {
             (self.hover, self.dirty) = (hover, true);
+        }
+        if let Spot::Pane(Pane::Shell(id)) = spot {
+            let here = Position::new(x, y);
+            if !moving && !wheel && !up && b & 3 == 2 {
+                self.focus(Pane::Shell(id));
+                return self.open_shell_menu(id, Some(here));
+            }
+            // num programa que usa o mouse, só com o Ctrl
+            let ours = !self.pane(Pane::Shell(id)).uses_mouse() || b & 16 != 0;
+            if let (true, Some(area)) = (press && ours, self.area(&at, Pane::Shell(id))) {
+                let clicks = self.tap(here);
+                self.focus(Pane::Shell(id));
+                self.pane_mut(Pane::Shell(id)).select(area, x, y, clicks);
+                (self.grab, self.dirty) = (Grab::Select(id), true);
+                return;
+            }
         }
         if let Spot::Pane(pane) = spot {
             if !moving && !wheel && !up {
@@ -1036,21 +1323,54 @@ impl Session<'_> {
                         self.bar = HALF;
                     }
                 }
+                Spot::Line(i) => {
+                    self.grab = Grab::Line(i);
+                    if let (true, Some(shells)) = (double, &mut self.shells) {
+                        shells.halve(i);
+                    }
+                }
+                Spot::DiffPath => self.edit_diff_path(),
                 Spot::Diff => {
-                    if self.diff.as_mut().is_some_and(|diff| diff.click(x, y)) {
-                        self.grab = Grab::Scroll;
+                    self.on_diff = true;
+                    let clicks = self.tap(Position::new(x, y));
+                    if let Some(diff) = &mut self.diff {
+                        if diff.click(x, y) {
+                            self.grab = Grab::Scroll;
+                        } else if diff.select(x, y, clicks) {
+                            self.grab = Grab::Code;
+                        }
                     }
                 }
                 Spot::Pane(_) | Spot::None => {}
             }
-        } else if let (true, Spot::Diff, Some(diff)) = (wheel, spot, &mut self.diff) {
+        } else if let (true, Spot::Diff | Spot::DiffPath, Some(diff)) = (wheel, spot, &mut self.diff) {
             diff.wheel(x, y, b & 1 == 1);
             self.dirty = true;
         }
     }
 
+    /// Quantos cliques seguidos já foram no mesmo lugar, de 1 a 3.
+    fn tap(&mut self, here: Position) -> u8 {
+        let again = self.taps.0 == here && self.taps.2.elapsed() < DOUBLE;
+        self.taps = (here, if again { self.taps.1 % 3 + 1 } else { 1 }, Instant::now());
+        self.taps.1
+    }
+
+    /// O botão soltou, ou não importa mais. O que estava selecionado é copiado.
+    fn let_go(&mut self) {
+        let text = match std::mem::replace(&mut self.grab, Grab::None) {
+            Grab::Select(id) => self.shells.as_mut().and_then(|s| s.get_mut(id)).and_then(Term::release),
+            Grab::Code => self.diff.as_ref().and_then(Diff::selected),
+            _ => return,
+        };
+        self.dirty = true;
+        if let Some(text) = text {
+            clipboard::copy(&text);
+        }
+    }
+
     fn pane_mouse(&mut self, at: &Layout, pane: Pane, b: u16, x: u16, y: u16, up: bool) {
-        let Some(area) = at.pane(pane) else { return };
+        let Some(area) = self.area(at, pane) else { return };
         let term = self.pane_mut(pane);
         let scrolled = term.mouse(area, b, x, y, up);
         term.flush();
@@ -1063,7 +1383,7 @@ impl Session<'_> {
         let Some((diff, shell)) = at.diff.zip(at.shell) else { return };
         self.bar = bar_at(y.saturating_sub(diff.y), diff.height + 1 + shell.height);
         if self.bar <= 0.0 {
-            self.focus(Pane::Shell);
+            self.focus(self.active());
         } else if self.bar >= 1.0 {
             self.focus(Pane::Harness);
         }
@@ -1075,7 +1395,106 @@ impl Session<'_> {
     fn open_menu(&mut self) {
         self.menu = Some(OpenMenu { menu: Menu::new(), eye: true, blink: Instant::now() });
         // com o menu aberto, quem recebe o mouse é ele, inclusive o aviso de que o botão soltou
-        (self.grab, self.hover, self.dirty) = (Grab::None, Spot::None, true);
+        self.let_go();
+        (self.hover, self.dirty) = (Spot::None, true);
+    }
+
+    fn open_pop(&mut self, pop: Pop) {
+        self.let_go();
+        (self.pop, self.hover, self.dirty) = (Some(pop), Spot::None, true);
+    }
+
+    /// Abre o menu do terminal `id` em `at` ou, pelo teclado, junto do cursor dele.
+    fn open_shell_menu(&mut self, id: Id, at: Option<Position>) {
+        let layout = self.layout();
+        let (Some(shells), Some(whole), Some(area)) = (&self.shells, layout.shell, self.area(&layout, Pane::Shell(id)))
+        else {
+            return;
+        };
+        let term = self.pane(Pane::Shell(id));
+        let at = at.or_else(|| cursor_in(term.screen(), area)).unwrap_or(area.as_position());
+        let on = |item| match item {
+            Item::Copy => term.has_selection(),
+            Item::Paste => clipboard::can_read(),
+            Item::Split(cut) => shells.can_split(id, cut, whole),
+            Item::Zoom => shells.len() > 1,
+            Item::Close => true,
+        };
+        let menu = ShellMenu::new(id, at, on, shells.zoom, term.busy());
+        self.open_pop(Pop::Shell(menu));
+    }
+
+    fn pick(&mut self, id: Id, item: Item) {
+        let term = self.pane_mut(Pane::Shell(id));
+        match item {
+            Item::Copy => {
+                if let Some(text) = term.selected() {
+                    clipboard::copy(&text);
+                }
+            }
+            Item::Paste => {
+                if let Some(text) = clipboard::read() {
+                    let bytes = clipboard::as_typed(&text, term.screen().bracketed_paste());
+                    self.press(&bytes);
+                }
+            }
+            Item::Split(cut) => self.split_shell(id, cut),
+            Item::Zoom => {
+                if let Some(shells) = &mut self.shells {
+                    shells.zoom = !shells.zoom;
+                }
+            }
+            Item::Close => self.close_shell(id),
+        }
+    }
+
+    /// Teclado e mouse do que está aberto por cima.
+    fn pop_input(&mut self) -> io::Result<()> {
+        // com zero, o `use-dev-tty` do crossterm nem olha o teclado
+        while self.pop.is_some() && event::poll(Duration::from_millis(1))? {
+            let event = event::read()?;
+            let diff = self.layout().diff.unwrap_or_default();
+            self.dirty = true;
+            match (&mut self.pop, event) {
+                (Some(Pop::Shell(menu)), event) => {
+                    let answer = match event {
+                        Event::Key(key) if key.kind == KeyEventKind::Press => menu.key(key),
+                        Event::Mouse(ev) => menu.mouse(ev, Rect::new(0, 0, self.size.0, self.size.1)),
+                        _ => continue,
+                    };
+                    let id = menu.id;
+                    match answer {
+                        shell_menu::Answer::None => {}
+                        shell_menu::Answer::Back => self.pop = None,
+                        shell_menu::Answer::Pick(item) => {
+                            self.pop = None;
+                            self.pick(id, item);
+                        }
+                    }
+                }
+                (Some(Pop::DiffPath(path)), event) => {
+                    let answer = match event {
+                        Event::Key(key) if key.kind == KeyEventKind::Press => path.key(key),
+                        Event::Mouse(ev) => path.mouse(ev, diff),
+                        Event::Paste(text) => {
+                            path.paste(&text);
+                            continue;
+                        }
+                        _ => continue,
+                    };
+                    match answer {
+                        diff_path::Answer::None => {}
+                        diff_path::Answer::Back => self.pop = None,
+                        diff_path::Answer::Open(dir) => {
+                            self.pop = None;
+                            self.open_diff(&dir);
+                        }
+                    }
+                }
+                (None, _) => {}
+            }
+        }
+        Ok(())
     }
 
     fn menu_input(&mut self) -> io::Result<()> {
@@ -1120,7 +1539,7 @@ impl Session<'_> {
 struct Ready {
     keys: bool,
     harness: bool,
-    shell: bool,
+    shells: Vec<Id>,
     signal: bool,
     diff: bool,
 }
@@ -1217,10 +1636,32 @@ fn draw_bar(buf: &mut Buffer, t: &Theme, bar: Rect, active: bool) {
         buf[(x, bar.y)].reset();
         put(buf, x, bar.y, t.span(split_color(t, active, grip), if grip { "━" } else { "─" }));
     }
-    // emenda com a linha em pé
-    let corner = &mut buf[(bar.x - 1, bar.y)];
-    let joint = if corner.symbol() == "┃" { "┠" } else { "├" };
-    corner.set_symbol(joint);
+    join(buf, bar, Cut::Below);
+}
+
+/// Emenda as pontas de uma linha com as que ela encosta.
+fn join(buf: &mut Buffer, line: Rect, cut: Cut) {
+    let (before, after) = match cut {
+        Cut::Side => ((line.x, line.y.wrapping_sub(1)), (line.x, line.bottom())),
+        Cut::Below => ((line.x.wrapping_sub(1), line.y), (line.right(), line.y)),
+    };
+    for (at, first) in [(before, true), (after, false)] {
+        let Some(cell) = buf.cell_mut(at) else { continue };
+        let joint = match (cut, cell.symbol(), first) {
+            (Cut::Below, "│", true) => "├",
+            (Cut::Below, "┃", true) => "┠",
+            (Cut::Below, "│", false) => "┤",
+            (Cut::Below, "┃", false) => "┨",
+            (Cut::Below, "┤", true) | (Cut::Below, "├", false) => "┼",
+            (Cut::Side, "─", true) => "┬",
+            (Cut::Side, "━", true) => "┯",
+            (Cut::Side, "─", false) => "┴",
+            (Cut::Side, "━", false) => "┷",
+            (Cut::Side, "┴", true) | (Cut::Side, "┬", false) => "┼",
+            _ => continue,
+        };
+        cell.set_symbol(joint);
+    }
 }
 
 #[cfg(test)]
@@ -1248,6 +1689,8 @@ mod tests {
                 Input::Swap(b"\x1b[15~"),
             ]
         );
+        let new = split_input(b"\x1b[17~\x1b[1;2R\x1b[13;2~\x1b[15;2~", true).0;
+        assert_eq!(new, [Input::ShellMenu(F6[0]), Input::DiffPath, Input::DiffPath, Input::Next(SHIFT_F5[0])]);
         assert_eq!(rest, b"\x1b[<0;5"); // completa na próxima leitura
         assert_eq!(split_input(b"\x1b", false).0, [keys(b"\x1b")]); // Esc sozinho não espera
     }

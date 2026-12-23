@@ -38,6 +38,8 @@ Rodar um comando na pasta do projeto sem sair do Claude nem abrir outra janela.
 
 ## Limites
 
+A spec 11 muda esta parte: o terminal agora se divide, e a seleção fica só dentro dele.
+
 - `F2` a `F5` são do devtator, então programas como `btop` e `mc` não recebem essas teclas. Sem terminal aberto, o `F5` vai para o harness.
 - `Shift` + arrastar seleciona a linha inteira da janela, com o que estiver dos dois lados.
 
