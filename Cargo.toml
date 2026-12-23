@@ -1,6 +1,6 @@
 [package]
 name = "devtator"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 description = "Launcher de terminal para abrir projetos com um harness de IA"
 license = "MIT"

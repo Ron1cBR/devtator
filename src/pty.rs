@@ -100,6 +100,15 @@ pub fn reads_ctrl_z(master: &File) -> bool {
     }
 }
 
+/// O programa edita a linha sozinho, como o bash e o zsh? Senão, quem edita é o pseudo-terminal.
+pub fn edits_line(master: &File) -> bool {
+    // SAFETY: `modes` é local e o fd está aberto.
+    unsafe {
+        let mut modes: libc::termios = std::mem::zeroed();
+        libc::tcgetattr(master.as_raw_fd(), &mut modes) == 0 && modes.c_lflag & libc::ICANON == 0
+    }
+}
+
 /// Tem algo rodando além do próprio `pid`? Num shell parado, quem usa o terminal é ele mesmo.
 pub fn busy(master: &File, pid: i32) -> bool {
     // SAFETY: o fd está aberto.
@@ -110,6 +119,21 @@ pub fn write_out(bytes: &[u8]) -> io::Result<()> {
     let mut out = io::stdout().lock();
     out.write_all(bytes)?;
     out.flush()
+}
+
+/// Se o terminal de verdade fechou, daqui em diante a saída vai para o nada. Senão a primeira mensagem
+/// de erro quebraria o devtator (o `eprintln!` não aceita falhar), em vez de ele sair.
+pub fn mute_if_closed() {
+    let mut tty = libc::pollfd { fd: 0, events: 0, revents: 0 };
+    // SAFETY: `tty` é local, e os fds 1 e 2 continuam abertos, só que em outro arquivo.
+    unsafe {
+        if libc::poll(&mut tty, 1, 0) > 0 {
+            if let Ok(null) = File::options().write(true).open("/dev/null") {
+                libc::dup2(null.as_raw_fd(), 1);
+                libc::dup2(null.as_raw_fd(), 2);
+            }
+        }
+    }
 }
 
 /// Lê o que já chegou do teclado e do mouse. Direto do fd, sem o buffer do `io::stdin`, para não

@@ -6,7 +6,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use ratatui::Frame;
-use ratatui::buffer::Buffer;
+use ratatui::buffer::{Buffer, Cell};
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -38,6 +38,8 @@ pub struct Theme {
     pub line: Color,
     pub accent: Color,
     pub select: Color,
+    /// Fundo do texto selecionado com o mouse.
+    pub marked: Color,
     pub ok: Color,
     pub warn: Color,
     pub error: Color,
@@ -80,6 +82,7 @@ impl Theme {
             line: c,
             accent: c,
             select: c,
+            marked: c,
             ok: c,
             warn: c,
             error: c,
@@ -107,7 +110,7 @@ impl Theme {
     }
 
     /// Nome no arquivo de cada cor.
-    fn slots(&mut self) -> [(&'static str, &mut Color); 26 + PROJECT_COLORS] {
+    fn slots(&mut self) -> [(&'static str, &mut Color); 27 + PROJECT_COLORS] {
         let [p1, p2, p3, p4, p5, p6, p7, p8] = &mut self.projects;
         [
             ("bg", &mut self.bg),
@@ -116,6 +119,7 @@ impl Theme {
             ("line", &mut self.line),
             ("accent", &mut self.accent),
             ("select", &mut self.select),
+            ("marked", &mut self.marked),
             ("ok", &mut self.ok),
             ("warn", &mut self.warn),
             ("error", &mut self.error),
@@ -148,6 +152,12 @@ impl Theme {
     }
 
     // ---- peças visuais ----
+
+    /// O texto selecionado com o mouse: uma cor só, sem as do código nem as do programa.
+    pub fn mark(&self, cell: &mut Cell) {
+        cell.modifier.remove(Modifier::REVERSED | Modifier::DIM);
+        (cell.fg, cell.bg) = (self.fg, self.marked);
+    }
 
     pub fn base(&self) -> Style {
         Style::new().fg(self.fg).bg(self.bg)

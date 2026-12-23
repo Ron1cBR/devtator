@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>devtator UI v20</title>
-<meta name="claude:search" content="Prévia interativa das telas do devtator, um launcher de terminal para abrir projetos com um assistente de IA. Percorre o caminho todo pelo teclado: primeira vez, busca de pastas, sessão do Claude com o header, o uso do plano e o git diff ao lado, e o menu com options, help e quit. Preto e branco, em grade de caracteres, no espírito do btop.">
+<title>devtator UI v25</title>
+<meta name="claude:search" content="Prévia interativa das telas do devtator, um launcher de terminal para abrir projetos com um assistente de IA. Percorre o caminho todo pelo teclado: primeira vez, busca de pastas, sessão do Claude com o header, o uso do plano, o git diff e os terminais divididos ao lado, e o menu com options, help e quit. Preto e branco, em grade de caracteres, no espírito do btop.">
 <style>
 /* a fonte do terminal: a do sistema quando existe, senão baixa a mesma */
 @font-face{font-family:"DejaVu Mono";src:local("DejaVu Sans Mono"),url(https://cdn.jsdelivr.net/npm/dejavu-fonts-ttf@2.37.3/ttf/DejaVuSansMono.ttf);font-weight:400}
@@ -72,13 +72,16 @@ td:first-child{color:var(--ink);white-space:nowrap;padding-right:24px}
 <tr><td>Uso do Claude</td><td>A linha embaixo da caixa de texto. <b>contexto</b> é o quanto a conversa já encheu, até o ponto em que o Claude compacta. <b>5h</b> e <b>7d</b> são o quanto já foi de cada limite do plano, com a hora em que zera. No <b>5h</b>, o tempo que falta diminui sozinho. O número é verde, fica amarelo a partir de 75% e vermelho a partir de 90%: veja em <b>Limite apertando</b>. Em espaço estreito, o texto encurta. Quem já tem uma status line no Claude continua com a sua.</td></tr>
 <tr><td>Cor do projeto</td><td>Cada projeto ganha uma cor na primeira vez e fica com ela em qualquer janela. Clicar na etiqueta troca.</td></tr>
 <tr><td>terminal</td><td>Clique ou <b>F4</b>: abre o seu shell na pasta do projeto, já com o teclado nele. De novo, esconde sem fechar: o que estava rodando continua, e um ponto verde no botão avisa. <b>exit</b> fecha de vez.</td></tr>
+<tr><td>Dividir</td><td>Botão direito no terminal, ou <b>F6</b>, abre o menu dele: copiar, colar, dividir na vertical, dividir na horizontal, ampliar e fechar. <b>Shift+F5</b> vai para o próximo. Esconder com <b>F4</b> não fecha nenhum.</td></tr>
+<tr><td>Copiar</td><td>Arrastar dentro do terminal seleciona só o texto dele e copia ao soltar. Dois cliques pegam a palavra, três pegam a linha. Esta prévia não copia de verdade.</td></tr>
 <tr><td>Diff e terminal</td><td>Os dois dividem o lado direito, sem mudar o tamanho do Claude. A barra entre eles ajusta. Nas pontas ela para embaixo do header ou no rodapé, sempre à vista para puxar de volta.</td></tr>
 <tr><td>diff</td><td>Clique ou <b>F3</b>: divide a tela na metade. Em cima, os arquivos que mudaram desde o último commit. Embaixo, <b>o arquivo escolhido inteiro</b>, com as mudanças no lugar delas e o código colorido. A roda do mouse rola, um clique na lista troca de arquivo e as marcas na barra de rolagem mostram onde estão as mudanças.</td></tr>
+<tr><td>Pasta do diff</td><td>A linha apagada em cima mostra de onde o diff vem. Clique nela, ou <b>Shift+F3</b>, para escolher outra: digite o começo do nome e <b>Tab</b> completa. No devtator, clicar no diff leva o teclado para ele: <b>Ctrl+C</b> copia e as setas rolam. Numa pasta sem git, ele já abre o repositório de dentro que mudou por último.</td></tr>
 <tr><td>Trecho exato</td><td>A linha que mudou fica verde ou vermelha, e o pedaço que mudou nela fica com um fundo mais forte.</td></tr>
 <tr><td>Lateral</td><td>Em <b>F2</b>, options, modo. O arquivo antigo fica à esquerda e o novo à direita, com cada linha na altura da que ela era. O riscado mostra onde um lado não tem linha. Precisa de 70 colunas: se faltar, o painel cresce, ou ocupa a tela toda.</td></tr>
 <tr><td>Cores</td><td>Go, PHP, Rust, YAML, Python, Dart, JSON, TypeScript, JavaScript, CSS, SCSS, HTML e Vue. Outros arquivos aparecem só com o verde e o vermelho.</td></tr>
 <tr><td>Divisão</td><td>Arraste a linha do meio para ajustar. Dois cliques voltam à metade. O mesmo vale para a barra do terminal.</td></tr>
-<tr><td>Teclado</td><td><b>F5</b> ou um clique troca entre o Claude e o terminal. O cursor aceso mostra quem está com ele. O diff só usa o mouse.</td></tr>
+<tr><td>Teclado</td><td><b>F5</b> ou um clique troca entre o Claude e o terminal. O cursor aceso mostra quem está com ele. </td></tr>
 <tr><td>F2 abre o menu</td><td>O Claude já usa <b>Esc</b> para interromper uma resposta e <b>Esc Esc</b> para voltar no histórico, então essa tecla continua dele. Na busca, <b>Esc</b> abre o menu.</td></tr>
 <tr><td>Menu</td><td><b>options</b> abre as opções, <b>help</b> mostra as teclas e <b>quit</b> fecha tudo e volta para o shell.</td></tr>
 </table>
@@ -337,28 +340,72 @@ function hbar(x,y,w){
   if(x)put(x-1,y,g[y][x-1].c==='┃'?'┠':'├',g[y][x-1].f);
 }
 // ---- o terminal de exemplo ----
-let tl=[], tin='', busy=0, lastCmd='npm test';
+let tl=[], tin='', busy=0, lastCmd='npm test'; // do terminal `now`; os outros ficam em OFF
+let OFF={}, now=0, seq=0, tree=0, zoom=false, pop=null, inner=[], dpath='', dp=null;
+const leaves=t=>typeof t==='number'?[t]:[...leaves(t.a),...leaves(t.b)], st=i=>i===now?{tl,tin,busy}:OFF[i], anyBusy=()=>leaves(tree).some(i=>st(i).busy);
+function use(i){if(i===now)return;OFF[now]={tl,tin,busy};now=i;({tl,tin,busy}=OFF[i]||{tl:[],tin:'',busy:0})}
+const rep=(t,id,n)=>t===id?n:typeof t==='number'?t:{...t,a:rep(t.a,id,n),b:rep(t.b,id,n)};
+const rem=(t,id)=>{if(t===id)return null;if(typeof t==='number')return t;const a=rem(t.a,id),b=rem(t.b,id);return a===null?b:b===null?a:{...t,a,b}};
+const min=t=>{if(typeof t==='number')return[11,3];const a=min(t.a),b=min(t.b);return t.v?[a[0]+1+b[0],Math.max(a[1],b[1])]:[Math.max(a[0],b[0]),a[1]+1+b[1]]};
+function splitT(v){const n=++seq;tree=rep(tree,now,{v,at:.5,a:now,b:n});zoom=false;use(n);focus='term'}
+function wipe(){OFF={};now=seq=tree=0;zoom=false;pop=null;tl=[];tin='';busy=0}
+function closeT(){
+  if(typeof tree==='number'){wipe();term=false;focus='claude';say.textContent='O terminal fechou. O próximo F4 abre um novo.';return}
+  const id=now;tree=rem(tree,id);use(leaves(tree)[0]);delete OFF[id];zoom=false;
+}
+let area=[0,0]; // o espaço de todos os terminais
+const PT=['❐ copiar','▤ colar','◫ dividir na vertical','⊟ dividir na horizontal','↗ ampliar','× fechar'];
+const popOn=i=>i===4?leaves(tree).length>1:i===2||i===3?(m=>m[0]<=area[0]&&m[1]<=area[1])(min(rep(tree,now,{v:i===2,at:.5,a:now,b:-1}))):i===5;
+function popup(x,y){if(typing()){pop={x,y,row:[2,3,4,5].find(popOn)};draw()}}
+function popPick(i){
+  if(!popOn(i))return;
+  if(i===5&&busy&&!pop.sure){pop.sure=1;return draw()}
+  pop=null;if(i===2||i===3)splitT(i===2);if(i===4)zoom=!zoom;if(i===5)closeT();draw();
+}
+function drawPop(){
+  const w=28,h=PT.length+2,x=Math.min(pop.x,cols-w),y=Math.min(pop.y,rows-h);box(x,y,w,h,'');put(x+2,y,'──',LINE);
+  PT.forEach((t,i)=>{const on=popOn(i),s=on&&i===pop.row,sure=i===5&&pop.sure;
+    if(s)put(x+1,y+1+i,'▌'+' '.repeat(w-3),WHITE,{b:BAR});
+    put(x+2,y+1+i,sure?'× fechar mesmo assim':i===4&&zoom?'↙ voltar ao tamanho':t,sure?RED:on?FG:LINE,{w:sure});
+    hits.push([y+1+i,y+2+i,()=>popPick(i),x,x+w,'pop'])});
+}
+// o campo que troca a pasta do diff
+const SUB=['api','app','web','docs'], rest=()=>{const n=dp.t.split('/').pop();return n?(SUB.find(s=>s.startsWith(n))||n).slice(n.length):''};
+function editPath(){if(!seesDiff())toggle();dp={t:'/var/www/'+proj+'/'};draw()}
+function setPath(s){dpath=s;dp=null;say.textContent='No devtator, o diff passa a ser o dessa pasta. Aqui, os arquivos são sempre os mesmos.';draw()}
+function drawPath(x0){
+  put(x0,1,' '.repeat(cols-x0),FG,{b:BAR});put(x0+1,1,dp.t,FG,{w:1});const x=x0+1+dp.t.length,r=rest();put(x,1,r,MUTED);if(eye)put(x,1,r[0]||' ',BG,{b:WHITE});
+}
 const SH={ls:'api  app  cli  config  jobs  mobile  package.json  web',pwd:()=>'/var/www/'+proj,'git status':'10 arquivos mudaram. Veja no diff.','npm test':'38 testes passaram em 2,1 s'};
 function run(c){
   tl.push(['$',c]);if(c)lastCmd=c;
   if(c==='clear')tl=[];
-  else if(c==='exit'){tl=[];term=false;focus='claude';say.textContent='O terminal fechou. O próximo F4 abre um novo.'}
+  else if(c==='exit')closeT();
   else if(c==='npm run dev'){busy=1;tl.push(['','servidor em http://localhost:3000',GREEN]);say.textContent='Está rodando. Esconda com F4 e veja o ponto verde no botão. Ctrl+C para.'}
   else if(SH[c])tl.push(['',typeof SH[c]==='function'?SH[c]():SH[c],FG]);
   else if(c)tl.push(['','bash: '+c.split(' ')[0]+': comando não encontrado',FG]);
 }
-function shell(x,y,w,h){
-  if(h<1)return;const on=focus==='term',pre=proj+' $ ',L=tl.map(l=>l[0]==='$'?[[pre,BLUE],[l[1],FG]]:[[l[1],l[2]]]),cur=['█',on?(eye?FG:BG):LINE];
+function shells(t,x,y,w,h){
+  if(t===tree){inner=[];area=[w,h];if(zoom||(m=>typeof tree!=='number'&&(m[0]>w||m[1]>h))(min(tree)))t=now}
+  if(typeof t==='number')return shell(t,x,y,w,h);
+  const a=min(t.a),b=min(t.b),i=t.v?0:1,L=[w,h][i],n=Math.max(a[i],Math.min(L-1-b[i],Math.round((L-1)*t.at)));
+  const lit=drag===t||hot===t?WHITE:0;inner.push({t,x,y,w,h,n});
+  if(t.v){shells(t.a,x,y,n,h);shells(t.b,x+n+1,y,w-n-1,h);for(let r=0;r<h;r++){const g2=Math.abs(r-h/2)<2.5;put(x+n,y+r,g2?'┃':'│',lit||(g2?MUTED:LINE))}
+    if(g[y-1]?.[x+n].c==='─')put(x+n,y-1,'┬',LINE)}
+  else{shells(t.a,x,y,w,n);shells(t.b,x,y+n+1,w,h-n-1);put(x,y+n,'─'.repeat(w),lit||LINE);const c=x+Math.floor(w/2);put(c-3,y+n,'━'.repeat(6),lit||MUTED);const l=g[y+n]?.[x-1];if(l&&'│┃'.includes(l.c))l.c=l.c==='│'?'├':'┠'}
+}
+function shell(id,x,y,w,h){
+  if(h<1)return;const {tl,tin,busy}=st(id),on=focus==='term'&&id===now,pre=proj+' $ ',L=tl.map(l=>l[0]==='$'?[[pre,BLUE],[l[1],FG]]:[[l[1],l[2]]]),cur=['█',on?(eye?FG:BG):LINE];
   L.push(busy?[cur]:[[pre,BLUE],[tin.slice(-(w-pre.length-4)),FG],cur]);
   L.slice(-h).forEach((l,i)=>{let px=x+1;for(const [t,f] of l){put(px,y+i,t.slice(0,Math.max(0,x+w-1-px)),f);px+=[...t].length}});
-  hits.push([y,y+h,()=>{focus='term';draw()},x,x+w,'area']);
+  hits.push([y,y+h,()=>{use(id);focus='term';draw()},x,x+w,'area']);
 }
 function tterm(){
-  if(seesTerm()){term=false;focus='claude';say.textContent=busy?'Escondido, mas continua rodando.':'Escondido. F4 traz de volta como estava.'}
-  else{raise();term=true;focus='term';say.textContent='Digite: ls, git status, npm run dev, clear ou exit. F5 volta ao Claude.'}
+  if(seesTerm()){term=false;focus='claude';say.textContent=anyBusy()?'Escondido, mas continua rodando.':'Escondido. F4 traz de volta como estava.'}
+  else{raise();term=true;focus='term';say.textContent='Digite: ls, git status, npm run dev ou exit. Botão direito ou F6 divide. F5 volta ao Claude.'}
   draw();
 }
-function swap(){if(typing())focus='claude';else if(term||busy||tl.length){raise();term=true;focus='term'}draw()}
+function swap(){if(typing())focus='claude';else if(term||anyBusy()||tl.length||leaves(tree).length>1){raise();term=true;focus='term'}draw()}
 const wide=()=>cols>=76&&cols-39>=need();
 const cut=()=>!side()?cols:wide()?Math.round(Math.max(38,Math.min(cols-1-need(),cols*split))):0; // coluna da divisão
 // quebra a linha colorida na largura do painel, como o Claude faz
@@ -386,12 +433,13 @@ function claude(){
   if(both()){
     rows=Math.max(m,13);pr=m;pane(w);rows=R;
     blank(x0,m,cols-x0,R-m);hits=hits.filter(h=>!(h[3]===x0&&h[0]>=m)); // o que passou da barra
-    hbar(x0,m,cols-x0);shell(x0,m+1,cols-x0,R-m-1)}
-  else if(seesTerm())shell(x0,1,cols-x0,rows-1);
+    hbar(x0,m,cols-x0);shells(tree,x0,m+1,cols-x0,R-m-1)}
+  else if(seesTerm())shells(tree,x0,1,cols-x0,rows-1);
   else if(seesDiff()){pr=rows;pane(w)}
 }
 function pane(w){
   const x0=w?w+1:0,x=x0+1,W=cols-x-1,F=load(FILES[file]);FILES.forEach(load);
+  const from='/var/www/'+proj+dpath,room=Math.max(4,W-2),lit=hot==='path';put(x,1,(from.length>room?'…'+from.slice(1-room):from),lit?WHITE:MUTED);put(x+Math.min(from.length,room)+1,1,'▾',lit?WHITE:LINE);hits.push([1,2,editPath,x,x+Math.min(from.length,room)+2,'path']);
   const cnt=(px,y,a,d)=>{const s='+'+a,t=d?' -'+d:'';put(px-s.length-t.length,y,s,GREEN);put(px-t.length,y,t,RED)};
   put(x,2,FILES.length+' arquivos',MUTED);cnt(cols-1,2,FILES.reduce((s,f)=>s+f.a,0),FILES.reduce((s,f)=>s+f.d,0));
   const Lh=Math.min(FILES.length,Math.max(3,rows>>2)),bar=4+Lh;ltop=Math.max(0,Math.min(ltop,FILES.length-Lh));
@@ -422,7 +470,7 @@ function bar(){
   hits.push([0,1,()=>{COR[proj]=(COR[proj]+1)%8;say.textContent='Cor trocada. Ela fica guardada para este projeto.';draw()},0,x,'tag']);
   let end=chip(cols-1,'menu','F2',!!menu,'menu',()=>menu?close():open());
   end=chip(end,'diff','F3',seesDiff(),'diff',toggle);
-  const dot=busy&&!seesTerm();end=chip(end,dot?'● terminal':'terminal','F4',seesTerm(),'term',tterm);if(dot)put(end+2,0,'●',GREEN,{b:hot==='term'?LINE:CHIP});
+  const dot=anyBusy()&&!seesTerm();end=chip(end,dot?'● terminal':'terminal','F4',seesTerm(),'term',tterm);if(dot)put(end+2,0,'●',GREEN,{b:hot==='term'?LINE:CHIP});
   x+=2;if(x+branch.length<end)put(x,0,branch,MUTED,{b:BAR});
 }
 function toggle(){
@@ -536,10 +584,10 @@ function options(){
 }
 function turn(){const o=OPT[osel];o.set(1-o.get());draw()}
 function help(){
-  const w=Math.min(54,cols-2),x=cen(w),R=[['na lista'],['digitar','busca em até 3 níveis de pastas'],['enter','continua a conversa ou abre a pasta'],['→ ←','entra e volta'],['esc','abre este menu'],[],['dentro do claude'],['f2','abre este menu'],['f3','mostra o git diff ao lado'],['f4','mostra o terminal na pasta do projeto'],['f5','troca o teclado entre os dois'],['shift','com o mouse, seleciona texto'],['esc','vai para o Claude, como sempre']];
-  const y=Math.floor((rows-16)/2);box(x,y,w,15,'help');
+  const w=Math.min(54,cols-2),x=cen(w),R=[['na lista'],['digitar','busca em até 3 níveis de pastas'],['enter','continua a conversa ou abre a pasta'],['→ ←','entra e volta'],['esc','abre este menu'],[],['dentro do claude'],['f2','abre este menu'],['f3','mostra o git diff ao lado'],['f4','mostra o terminal na pasta do projeto'],['f5','troca o teclado entre os dois'],['shift+f3','escolhe a pasta do diff'],[],['no terminal'],['f6','abre o menu dele, como o botão direito'],['shift+f5','vai para o próximo terminal'],['arrastar','seleciona e copia, no diff também'],[],['shift','com o mouse, seleciona o resto da tela'],['esc','vai para o Claude, como sempre']];
+  const y=Math.floor((rows-23)/2);box(x,y,w,22,'help');
   R.forEach(([a,b],i)=>{if(!a)return;put(x+(b?3:2),y+1+i,a,b?WHITE:MUTED,{w:!!b});if(b)put(x+14,y+1+i,b.slice(0,w-16),FG)});
-  put(x+2,y+15,'esc volta ao menu',MUTED);
+  put(x+2,y+22,'esc volta ao menu',MUTED);
 }
 
 const px=v=>{const r=devicePixelRatio||1;return Math.round(v*r)/r}; // borda no pixel: blocos vizinhos sem emenda
@@ -569,6 +617,8 @@ function glyph2(q,x,y){if(q.c==='╱'){cx.strokeStyle=q.f;cx.lineWidth=1;cx.begi
 function draw(){
   clear();({inicio,lista,claude,fim})[scene]();if(scene==='claude')bar();
   if(k)for(const r of g)for(const q of r){q.f=dim(q.f,k);if(q.b)q.b=dim(q.b,k*.6)}
+  if(scene!=='claude')pop=dp=null;
+  if(pop){hits=[];drawPop()}else if(dp&&seesDiff()){hits=[];drawPath(side()&&wide()?cut()+1:0)}else dp=null;
   if(menu)hits=hits.filter(h=>h[5]==='menu');if(menu==='menu')drawMenu();if(menu==='options')options();if(menu==='help')help();
   cx.fillStyle=BG;cx.fillRect(0,0,cols*cw,rows*ch);cx.textBaseline='middle';
   g.forEach((r,y)=>r.forEach((q,x)=>{if(q.b){const a=px(x*cw);cx.fillStyle=q.b;cx.fillRect(a,y*ch,px(x*cw+cw)-a,ch)}}));
@@ -582,10 +632,10 @@ function size(){
   const r=devicePixelRatio||1;cv.width=cols*cw*r;cv.height=rows*ch*r;cv.style.width=cols*cw+'px';cv.style.height=rows*ch+'px';
   cx.setTransform(r,0,0,r,0,0);draw();
 }
-function open(){menu='menu';sel=0;say.textContent='';k=1;draw()}
+function open(){pop=dp=null;menu='menu';sel=0;say.textContent='';k=1;draw()}
 function close(){menu=null;k=0;draw()}
 function pick(i){sel=i;if(i===0)menu='options';if(i===1)menu='help';
-  if(i===2){if(talk&&(talk.c.length)){talk.a='agora';HIST.unshift(talk)}talk=null;menu=null;k=0;term=false;focus='claude';busy=0;tl=[];tin='';scene='fim';say.textContent='O Claude e o devtator fecharam. Qualquer tecla recomeça.'}draw()}
+  if(i===2){if(talk&&(talk.c.length)){talk.a='agora';HIST.unshift(talk)}talk=null;menu=null;k=0;term=false;focus='claude';wipe();dpath='';scene='fim';say.textContent='O Claude e o devtator fecharam. Qualquer tecla recomeça.'}draw()}
 function key(n){
   if(scene==='fim'){go('lista');return}
   if(menu==='options'){
@@ -618,6 +668,21 @@ function key(n){
     else if(n.length===1&&q.length<40){q+=n;row=0}
     eye=true;return draw();
   }
+  if(pop){
+    if(n==='Escape'||n==='F6'){pop=null;return draw()}
+    if(n==='Enter')return popPick(pop.row);
+    if(n==='ArrowDown'||n==='ArrowUp'){do pop.row=(pop.row+(n==='ArrowDown'?1:5))%6;while(!popOn(pop.row));draw()}
+    return}
+  if(dp){
+    if(n==='Escape')dp=null;
+    else if(n==='Enter')return setPath((dp.t+rest()).slice(('/var/www/'+proj).length).replace(/\/$/,''));
+    else if(n==='Tab'){if(rest())dp.t+=rest()+'/'}
+    else if(n==='Backspace')dp.t=dp.t.slice(0,-1);
+    else if(n.length===1)dp.t+=n;
+    eye=true;return draw()}
+  if(n==='S-F3')return editPath();
+  if(n==='S-F5'){if(typing()){const L=leaves(tree);use(L[(L.indexOf(now)+1)%L.length]);draw()}else swap();return}
+  if(n==='F6'&&typing()){const h=hits.find(h=>h[5]==='area'&&h[3]>0);return popup((h?h[3]:0)+4,Math.min(rows-9,(h?h[0]:1)+2))}
   if(n==='F3')return toggle();
   if(n==='F4')return tterm();
   if(n==='F5')return swap();
@@ -636,38 +701,41 @@ function key(n){
   if(n==='Escape'){stopped=true;say.textContent='Este Esc foi para o Claude. Para o menu, use F2 ou o botão.';draw()}
 }
 function go(s){scene=s;menu=null;k=0;stopped=false;if(s==='lista'){q='';cwd=null;row=0}if(s==='inicio')field=0;say.textContent='';draw()}
-const NAV=['F2','F3','F4','F5','Escape','ArrowDown','ArrowUp','ArrowLeft','ArrowRight','Enter','Backspace'];
+const NAV=['F2','F3','F4','F5','F6','Escape','ArrowDown','ArrowUp','ArrowLeft','ArrowRight','Enter','Backspace'];
 cv.addEventListener('keydown',e=>{
   if(e.ctrlKey&&e.key==='c'&&scene==='claude'&&!menu&&typing()){e.preventDefault();return key('^C')}
   if(e.ctrlKey||e.metaKey||e.altKey)return;
-  const tab=e.key==='Tab'&&!e.shiftKey&&scene==='inicio'&&!menu&&field===0&&ghost(); // só prende o Tab quando há o que completar
-  if(NAV.includes(e.key)||e.key.length===1||tab){e.preventDefault();key(e.key)}
+  const tab=e.key==='Tab'&&!e.shiftKey&&!menu&&(dp?rest():scene==='inicio'&&field===0&&ghost()); // só prende o Tab quando há o que completar
+  if(NAV.includes(e.key)||e.key.length===1||tab){e.preventDefault();key(e.shiftKey&&(e.key==='F3'||e.key==='F5')?'S-'+e.key:e.key)}
 });
-addEventListener('keydown',e=>{if(e.target!==cv&&(/^F[2345]$/.test(e.key)&&(e.key<'F4'||scene==='claude')||e.key==='Escape'||(menu&&e.key.startsWith('Arrow')))){e.preventDefault();cv.focus({preventScroll:true});key(e.key)}});
+addEventListener('keydown',e=>{if(e.target!==cv&&(/^F[23456]$/.test(e.key)&&(e.key<'F4'||scene==='claude')||e.key==='Escape'||(menu&&e.key.startsWith('Arrow')))){e.preventDefault();cv.focus({preventScroll:true});key(e.shiftKey&&(e.key==='F3'||e.key==='F5')?'S-'+e.key:e.key)}});
 const at=e=>({x:Math.floor(e.offsetX/cw),y:Math.floor(e.offsetY/ch),fx:e.offsetX/cw});
 const hit=p=>hits.find(h=>p.y>=h[0]&&p.y<h[1]&&(h[3]===undefined||p.x>=h[3]&&p.x<h[4]));
-const inC=()=>!menu&&scene==='claude';
+const inC=()=>!menu&&!pop&&!dp&&scene==='claude';
+const onIn=p=>inC()&&seesTerm()?inner.find(i=>i.t.v?p.x===i.x+i.n&&p.y>=i.y&&p.y<i.y+i.h:p.y===i.y+i.n&&p.x>=i.x&&p.x<i.x+i.w):null;
+cv.addEventListener('contextmenu',e=>{const p=at(e),h=inC()&&seesTerm()&&hit(p);if(!h||h[5]!=='area')return;e.preventDefault();h[2]();popup(p.x,p.y)});
 const onH=p=>inC()&&both()&&p.x>cut()&&p.y===mid();
 const onSep=p=>inC()&&side()&&wide()&&p.y>0&&Math.abs(p.fx-cut()-.5)<1.3;
 let moved=false;
-cv.addEventListener('pointerdown',e=>{moved=false;const d=onH(at(e))?'h':onSep(at(e))?'v':0;if(d){drag=d;moved=true;cv.setPointerCapture(e.pointerId);draw()}});
+cv.addEventListener('pointerdown',e=>{moved=false;if(e.button)return;const d=onH(at(e))?'h':onSep(at(e))?'v':onIn(at(e))?.t||0;if(d){drag=d;moved=true;cv.setPointerCapture(e.pointerId);draw()}});
 cv.addEventListener('pointermove',e=>{
   const p=at(e);
   if(drag==='v'){split=p.fx/cols;split=cut()/cols;return draw()}
+  if(drag&&drag.a!==undefined){const i=inner.find(i=>i.t===drag);if(i)drag.at=Math.max(0,Math.min(1,drag.v?(p.x-i.x)/(i.w-1):(p.y-i.y)/(i.h-1)));return draw()}
   if(drag){
     hsp=Math.max(0,Math.min(1,(p.y-1)/(rows-1)));const m=mid();
     if(m===rows-1){focus='claude';say.textContent='O terminal desceu todo. Puxe a barra, ou dois cliques nela, para trazer de volta.'}
     else if(m===1){focus='term';say.textContent='O terminal subiu todo. Puxe a barra, ou dois cliques nela, para trazer o diff de volta.'}
     else say.textContent='';
     return draw()}
-  const h=hit(p),n=onH(p)?'hsep':onSep(p)?'sep':h?h[5]||'item':null;
-  cv.style.cursor=n==='hsep'?'row-resize':n==='sep'?'col-resize':n==='area'?'text':n?'pointer':'default';
+  const h=hit(p),n=onH(p)?'hsep':onSep(p)?'sep':onIn(p)?onIn(p).t:h?h[5]||'item':null;
+  cv.style.cursor=n==='hsep'||n?.v===false?'row-resize':n==='sep'||n?.v?'col-resize':n==='area'?'text':n?'pointer':'default';
   if(n!==hot){hot=n;draw()}
 });
 for(const t of['pointerup','pointercancel'])cv.addEventListener(t,()=>{if(drag){drag=false;draw()}});
 cv.addEventListener('pointerleave',()=>{if(hot&&!drag){hot=null;draw()}});
-cv.addEventListener('dblclick',e=>{const p=at(e);if(onH(p)){hsp=.5;say.textContent='';draw()}else if(onSep(p)){split=.5;draw()}});
-cv.addEventListener('click',e=>{cv.focus({preventScroll:true});if(moved){moved=false;return}if(scene==='fim')return go('lista');const h=hit(at(e));if(h)h[2]()});
+cv.addEventListener('dblclick',e=>{const p=at(e);if(onH(p)){hsp=.5;say.textContent='';draw()}else if(onSep(p)){split=.5;draw()}else if(onIn(p)){onIn(p).t.at=.5;draw()}});
+cv.addEventListener('click',e=>{cv.focus({preventScroll:true});if(moved){moved=false;return}if(scene==='fim')return go('lista');const h=hit(at(e));if(h)h[2]();else if(pop||dp){pop=dp=null;draw()}});
 cv.addEventListener('wheel',e=>{const p=at(e);if(menu||scene!=='claude'||!seesDiff()||p.x<cut()||p.y<1||p.y>=pr)return;e.preventDefault();const d=e.deltaY>0?1:-1;if(p.y<4+Math.max(3,pr>>2))ltop+=d;else top=Math.max(0,top+3*d);draw()},{passive:false});
 const on=(id,f)=>document.getElementById(id).addEventListener('click',()=>{f();cv.focus({preventScroll:true})});
 for(const s of['inicio','lista','claude'])on('s-'+s,()=>{if(s==='claude'){talk=null;proj='cliente/loja';branch='main'}go(s)});
@@ -676,7 +744,7 @@ on('k-f3',()=>{if(scene!=='claude'||menu)go('claude');toggle()});
 on('k-hi',()=>{if(scene!=='claude'||menu)go('claude');hi=!hi;document.getElementById('k-hi').setAttribute('aria-pressed',hi);draw()});
 on('k-f4',()=>{if(scene!=='claude'||menu)go('claude');tterm()});
 let beat=0;
-if(!still)setInterval(()=>{eye=!eye;if(busy&&++beat%3===0)tl.push(['','GET /frete 200 em '+(8+beat%9)+' ms',MUTED]);if(tl.length>200)tl.splice(0,100);if((menu==='menu'||!menu&&scene!=='fim'))draw()},550);
+if(!still)setInterval(()=>{eye=!eye;if(anyBusy()&&++beat%3===0)for(const i of leaves(tree)){const s=st(i);if(s.busy)s.tl.push(['','GET /frete 200 em '+(8+beat%9)+' ms',MUTED]);if(s.tl.length>200)s.tl.splice(0,100)}if((menu==='menu'||!menu&&scene!=='fim'))draw()},550);
 let lastW=0;const ro=new ResizeObserver(()=>{if(win.clientWidth!==lastW){lastW=win.clientWidth;requestAnimationFrame(size)}});ro.observe(win);
 Promise.all(['400','700','italic 700'].map(w=>document.fonts.load(w+' 14px "DejaVu Mono"'))).then(size,size);
 }

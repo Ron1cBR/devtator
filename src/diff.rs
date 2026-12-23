@@ -21,9 +21,10 @@ use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
 use unicode_width::UnicodeWidthChar;
 
-use crate::config::Config;
+use crate::config::{self, Config};
 use crate::letters::{put, row_mut};
 use crate::syntax::{Run, State, Syntax, TOKENS};
+use crate::term::in_word;
 use crate::theme::{Theme, mix};
 use crate::words::{Compare, Exact};
 
@@ -32,6 +33,9 @@ const MAX_BYTES: usize = 4 << 20;
 /// Arquivo novo maior que isso aparece na lista sem a contagem de linhas.
 const MAX_COUNT: u64 = 1 << 20;
 const MAX_NEW_FILES: usize = 500;
+/// Quantos repositórios comparar para achar o que mudou por último.
+const MAX_REPOS: usize = 40;
+const NO_REPO: &str = "esta pasta não é um repositório git";
 /// Arquivo maior que isso aparece sem as cores do código.
 const MAX_COLORS: usize = 1 << 20;
 /// Linhas em volta de cada mudança: tantas que o git devolve o arquivo inteiro.
@@ -225,6 +229,8 @@ struct Ask {
 
 struct Answer {
     id: u64,
+    /// De onde o diff veio: a pasta pedida, ou um repositório dentro dela.
+    dir: PathBuf,
     list: Option<Result<List, String>>,
     /// None se o arquivo não mudou.
     doc: Option<Doc>,
@@ -240,6 +246,8 @@ struct List {
 
 struct Reader {
     dir: PathBuf,
+    /// Já procurou repositórios dentro da pasta. É só uma vez, ao abrir.
+    looked: bool,
     base: &'static str,
     list: List,
     /// Linhas dos arquivos novos, para não reler os que não mudaram: (alterado em, tamanho, linhas).
@@ -362,21 +370,54 @@ fn is_binary(data: &[u8]) -> bool {
     data[..data.len().min(8192)].contains(&0)
 }
 
+/// Quando algo mudou por último em `dir`: (tem mudança sem commit, a hora dela ou a do último uso).
+fn last_change(dir: &Path) -> (bool, Option<SystemTime>) {
+    let when = |path: PathBuf| fs::symlink_metadata(path).and_then(|m| m.modified()).ok();
+    let list = |args: &[&str]| git(dir, args).map(|(out, _, _)| out).unwrap_or_default();
+    let changed = list(&[&DIFF[..], &["--name-only", "-z", "HEAD", "--"]].concat());
+    let new = list(&["ls-files", "--others", "--exclude-standard", "-z"]);
+    let names = changed.split(|b| *b == 0).chain(new.split(|b| *b == 0)).filter(|n| !n.is_empty());
+    match names.filter_map(|n| when(dir.join(String::from_utf8_lossy(n).as_ref()))).max() {
+        Some(last) => (true, Some(last)),
+        None => (false, when(dir.join(".git/logs/HEAD")).or_else(|| when(dir.join(".git")))),
+    }
+}
+
+/// O repositório dentro de `dir` que mudou por último.
+fn busiest(dir: &Path) -> Option<PathBuf> {
+    // ponytail: um por um. Se ficar lento com muitos repositórios grandes, comparar em paralelo
+    let hidden = |name: &str| name.split('/').any(|part| part.starts_with('.'));
+    let dirs = config::find_subdirs(dir).into_iter().filter(|name| !hidden(name)).map(|name| dir.join(name));
+    dirs.filter(|dir| config::is_project(dir)).take(MAX_REPOS).max_by_key(|dir| last_change(dir))
+}
+
 impl Reader {
     fn new(dir: &Path) -> Self {
-        Self { dir: dir.to_path_buf(), base: "HEAD", list: List::default(), counts: HashMap::new() }
+        Self { dir: dir.to_path_buf(), looked: false, base: "HEAD", list: List::default(), counts: HashMap::new() }
     }
 
     fn answer(&mut self, ask: Ask) -> Answer {
         let start = Instant::now();
-        let list = ask.list.then(|| self.read_list().map(|list| self.list = list).map(|()| self.list.clone()));
+        let list = ask.list.then(|| self.find_list().map(|list| self.list = list).map(|()| self.list.clone()));
         let files = if matches!(list, Some(Err(_))) { &[][..] } else { &self.list.files };
         // o arquivo pedido, ou o primeiro se ele não mudou mais
         let doc = match files.iter().find(|f| Some(&f.name) == ask.file.as_ref()).or(files.first()) {
             Some(file) => self.read_file(file, ask.have),
             None => Some(Doc::default()).filter(|d| d.stamp != ask.have),
         };
-        Answer { id: ask.id, list, doc, took: start.elapsed() }
+        Answer { id: ask.id, dir: self.dir.clone(), list, doc, took: start.elapsed() }
+    }
+
+    /// A lista da pasta ou, se ela não é um repositório, a do repositório de dentro que mudou por último.
+    fn find_list(&mut self) -> Result<List, String> {
+        let list = self.read_list();
+        if !std::mem::replace(&mut self.looked, true) && list.as_ref().is_err_and(|why| why == NO_REPO) {
+            if let Some(dir) = busiest(&self.dir) {
+                self.dir = dir;
+                return self.read_list();
+            }
+        }
+        list
     }
 
     fn read_list(&mut self) -> Result<List, String> {
@@ -388,7 +429,7 @@ impl Reader {
             let (_, inside, why) = run(&["rev-parse", "--is-inside-work-tree"])?;
             if !inside {
                 let none = why.contains("not a git repository") || why.is_empty();
-                return Err(if none { "esta pasta não é um repositório git".into() } else { why });
+                return Err(if none { NO_REPO.into() } else { why });
             }
             self.base = EMPTY_TREE; // repositório sem nenhum commit
             let (all, ok, _) = diff(self.base)?;
@@ -561,6 +602,26 @@ impl<'a> Ink<'a> {
     }
 }
 
+/// Um pedaço do texto do arquivo: onde começa e onde termina.
+type Piece = (u32, u32);
+
+/// O código selecionado: o pedaço onde começou e o pedaço onde o mouse está.
+struct Pick {
+    from: Piece,
+    to: Piece,
+    clicks: u8,
+    /// No lado a lado, em que lado: a seleção não passa para o outro.
+    old: bool,
+    /// Um clique sozinho não seleciona a letra de baixo dele.
+    empty: bool,
+}
+
+impl Pick {
+    fn range(&self) -> Option<Piece> {
+        (!self.empty).then(|| (self.from.0.min(self.to.0), self.from.1.max(self.to.1)))
+    }
+}
+
 /// O arquivo no modo escolhido: em sequência, ou com o antigo ao lado do novo.
 #[derive(Default)]
 struct Page {
@@ -648,8 +709,74 @@ impl Page {
         top
     }
 
+    /// Onde fica o código de uma linha: depois do número e, em sequência, do sinal.
+    fn code(&self, area: Rect, gutter: u16) -> Rect {
+        let x = area.x + gutter + !self.side as u16;
+        Rect { x, width: area.right().saturating_sub(x), ..area }
+    }
+
+    /// O pedaço do texto que está em (x, y): a letra, a palavra (2 cliques) ou a linha (3).
+    fn piece(&self, top: usize, area: Rect, (x, y): (u16, u16), old: bool, clicks: u8) -> Option<Piece> {
+        let (parts, gutter) = (self.parts(area), self.gutter());
+        let row_of = |i: usize| match (self.pair(i), self.side && !old) {
+            ((_, new), true) => new,
+            ((row, _), false) => row,
+        };
+        let (mut i, mut line) = (top, y.saturating_sub(area.y));
+        while i < self.len() {
+            let h = self.height(i, parts, gutter);
+            if line < h {
+                break;
+            }
+            (i, line) = (i + 1, line - h);
+        }
+        let Some(row) = (i < self.len()).then(|| row_of(i)).filter(|row| *row != NONE) else {
+            // embaixo do fim, ou onde este lado não tem linha: vale o fim da linha de antes
+            let row = (0..i).rev().map(row_of).find(|row| *row != NONE)?;
+            let end = self.doc.rows[row as usize].end;
+            return Some((end, end));
+        };
+        let row = &self.doc.rows[row as usize];
+        if clicks == 3 {
+            return Some((row.start, row.end));
+        }
+        let text = self.doc.text(row);
+        let code = self.code(if self.side && !old { parts.1 } else { parts.0 }, gutter);
+        let x = x.clamp(code.x, code.right().max(code.x)) - code.x;
+        // o mesmo caminho do `draw_code`
+        let (mut at, mut col, mut now) = (text.len(), 0, 0);
+        for (i, _, w) in glyphs(text) {
+            if col + w > code.width.max(2) {
+                (col, now) = (0, now + 1);
+            }
+            if now > line || now == line && x < col + w {
+                at = i;
+                break;
+            }
+            col += w;
+        }
+        let (mut start, mut end) = (at, at + text[at..].chars().next().filter(|_| now == line).map_or(0, char::len_utf8));
+        if clicks == 2 && text[start..end].chars().any(in_word) {
+            start = text[..start].rfind(|c| !in_word(c)).map_or(0, |i| i + text[i..].chars().next().map_or(0, char::len_utf8));
+            end = text[end..].find(|c| !in_word(c)).map_or(text.len(), |i| end + i);
+        }
+        Some((row.start + start as u32, row.start + end as u32))
+    }
+
+    /// Só o código, sem os números nem os sinais.
+    fn picked(&self, pick: &Pick) -> Option<String> {
+        let (start, end) = pick.range()?;
+        let other = if pick.old { Kind::Added } else { Kind::Removed };
+        let rows = self.doc.rows.iter().filter(|r| r.end >= start && r.start <= end);
+        let lines = rows.filter(|r| !self.side || r.kind != other);
+        let lines: Vec<&str> = lines.map(|r| &self.doc.text[r.start.max(start) as usize..r.end.min(end) as usize]).collect();
+        Some(lines.join("\n")).filter(|text| !text.trim().is_empty())
+    }
+
     /// Desenha a partir da altura `top`, até acabar a área.
-    fn draw(&self, buf: &mut Buffer, ink: &Ink, top: usize, area: Rect) {
+    fn draw(&self, buf: &mut Buffer, ink: &Ink, top: usize, area: Rect, pick: Option<&Pick>) {
+        // em sequência só existe um lado, que é desenhado como o antigo
+        let lit = |old: bool| pick.filter(|p| !self.side || p.old == old).and_then(Pick::range).unwrap_or((0, 0));
         let (parts, gutter) = (self.parts(area), self.gutter());
         let mut y = area.y;
         for i in top..self.len() {
@@ -658,9 +785,9 @@ impl Page {
             }
             let h = self.height(i, parts, gutter).min(area.bottom() - y);
             let (old, new) = self.pair(i);
-            self.draw_row(buf, ink, old, true, gutter, Rect { y, height: h, ..parts.0 });
+            self.draw_row(buf, ink, old, true, gutter, Rect { y, height: h, ..parts.0 }, lit(true));
             if self.side {
-                self.draw_row(buf, ink, new, false, gutter, Rect { y, height: h, ..parts.1 });
+                self.draw_row(buf, ink, new, false, gutter, Rect { y, height: h, ..parts.1 }, lit(false));
             }
             y += h;
         }
@@ -671,8 +798,10 @@ impl Page {
         }
     }
 
-    /// Uma linha do arquivo: o número, o sinal se está em sequência e o código. `old` é a parte antiga.
-    fn draw_row(&self, buf: &mut Buffer, ink: &Ink, row: u32, old: bool, gutter: u16, area: Rect) {
+    /// Uma linha do arquivo: o número, o sinal se está em sequência e o código. `old` é a parte antiga,
+    /// e `lit` o que está selecionado.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_row(&self, buf: &mut Buffer, ink: &Ink, row: u32, old: bool, gutter: u16, area: Rect, lit: Piece) {
         let t = ink.t;
         if row == NONE {
             for y in area.y..area.bottom() {
@@ -703,18 +832,14 @@ impl Page {
             buf[(x, area.y)].set_char(digit).set_fg(if row.kind == Kind::Same { t.line } else { t.muted });
             num /= 10;
         }
-        let mut code = area;
-        code.x += gutter;
         if !self.side {
-            buf[(code.x, area.y)].set_symbol(sign).set_fg(color);
-            code.x += 1;
+            buf[(area.x + gutter, area.y)].set_symbol(sign).set_fg(color);
         }
-        code.width = area.right().saturating_sub(code.x);
-        self.draw_code(buf, ink, row, strong, code);
+        self.draw_code(buf, ink, row, strong, self.code(area, gutter), lit);
     }
 
     /// O texto de uma linha, quebrado na largura da área.
-    fn draw_code(&self, buf: &mut Buffer, ink: &Ink, row: &Row, strong: Color, area: Rect) {
+    fn draw_code(&self, buf: &mut Buffer, ink: &Ink, row: &Row, strong: Color, area: Rect, lit: Piece) {
         let doc = &self.doc;
         let colored = ink.look.colors && !doc.runs.is_empty();
         let plain = if row.kind == Kind::Same { ink.t.muted } else { ink.t.fg };
@@ -772,6 +897,9 @@ impl Page {
             if hit {
                 glyph.iter_mut().for_each(|cell| cell.bg = strong);
             }
+            if (lit.0..lit.1).contains(&at) {
+                glyph.iter_mut().for_each(|cell| ink.t.mark(cell));
+            }
             x += w;
         }
     }
@@ -784,7 +912,7 @@ pub fn sample(buf: &mut Buffer, t: &Theme, look: Look, area: Rect) {
     doc.study();
     let page = Page::new(doc, look.side);
     let area = Rect { height: area.height.min(page.len() as u16), ..area };
-    page.draw(buf, &Ink::new(t, look), 0, area);
+    page.draw(buf, &Ink::new(t, look), 0, area, None);
 }
 
 // ---- o painel ----
@@ -792,11 +920,14 @@ pub fn sample(buf: &mut Buffer, t: &Theme, look: Look, area: Rect) {
 /// Onde ficou cada parte no último desenho, para o mouse.
 #[derive(Clone, Copy, Default)]
 struct Areas {
+    /// A pasta de onde o diff vem.
+    path: Rect,
     list: Rect,
     code: Rect,
 }
 
 pub struct Diff {
+    dir: PathBuf,
     ask: Sender<Ask>,
     answer: Receiver<Answer>,
     /// Fica legível quando uma leitura termina.
@@ -815,6 +946,7 @@ pub struct Diff {
     list: Option<Result<List, String>>,
     selected: Option<String>,
     page: Page,
+    pick: Option<Pick>,
     /// Primeira linha visível do arquivo e da lista, e até onde o arquivo desce.
     top: usize,
     last: usize,
@@ -849,6 +981,7 @@ impl Diff {
             }
         })?;
         let mut diff = Self {
+            dir: dir.to_path_buf(),
             ask,
             answer,
             ready,
@@ -861,6 +994,7 @@ impl Diff {
             list: None,
             selected: None,
             page: Page::default(),
+            pick: None,
             top: 0,
             last: 0,
             list_top: 0,
@@ -911,8 +1045,9 @@ impl Diff {
             }
         };
         let mut changed = false;
-        while let Ok(Answer { id, list, doc, took }) = self.answer.try_recv() {
+        while let Ok(Answer { id, dir, list, doc, took }) = self.answer.try_recv() {
             (self.answered, self.done) = (id, Instant::now());
+            self.dir = dir;
             if list.is_some() {
                 self.took = took;
                 changed |= self.list != list;
@@ -938,6 +1073,7 @@ impl Diff {
 
     /// Mostra outro arquivo a partir da primeira mudança, ou atualiza o mesmo sem tirar você do lugar.
     fn replace(&mut self, doc: Doc) {
+        self.pick = None; // o texto mudou de lugar
         let mut row = self.page.row_at(self.top);
         let side = self.page.side;
         let old = std::mem::replace(&mut self.page, Page::new(doc, side)).doc;
@@ -959,6 +1095,7 @@ impl Diff {
 
     /// Troca entre em sequência e lado a lado, na mesma linha do arquivo.
     fn turn(&mut self, side: bool) {
+        self.pick = None;
         let row = self.page.row_at(self.top);
         let doc = std::mem::take(&mut self.page).doc;
         self.page = Page::new(doc, side);
@@ -1008,7 +1145,17 @@ impl Diff {
         }
     }
 
+    /// A pasta de onde o diff vem.
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
     // ---- mouse ----
+
+    /// (x, y) está em cima do caminho?
+    pub fn on_path(&self, x: u16, y: u16) -> bool {
+        self.areas.path.contains((x, y).into())
+    }
 
     /// Roda: rola a parte que está embaixo do ponteiro.
     pub fn wheel(&mut self, x: u16, y: u16, down: bool) {
@@ -1021,9 +1168,25 @@ impl Diff {
         }
     }
 
+    /// Uma tecla de rolar o código. Devolve se era uma delas.
+    pub fn key(&mut self, key: &[u8]) -> bool {
+        let page = self.areas.code.height.saturating_sub(1).max(1) as isize;
+        self.top = match key {
+            b"\x1b[A" | b"\x1bOA" => self.top.saturating_sub(1),
+            b"\x1b[B" | b"\x1bOB" => self.top + 1,
+            b"\x1b[5~" => self.top.saturating_add_signed(-page),
+            b"\x1b[6~" => self.top.saturating_add_signed(page),
+            b"\x1b[H" | b"\x1bOH" | b"\x1b[1~" => 0,
+            b"\x1b[F" | b"\x1bOF" | b"\x1b[4~" => self.last,
+            _ => return false,
+        }
+        .min(self.last);
+        true
+    }
+
     /// Clique: num arquivo da lista, abre ele. Devolve se foi na barra de rolagem.
     pub fn click(&mut self, x: u16, y: u16) -> bool {
-        let Areas { list, code } = self.areas;
+        let Areas { list, code, .. } = self.areas;
         if list.contains((x, y).into()) {
             let name = self.files().get(self.list_top + (y - list.y) as usize).map(|f| f.name.clone());
             if name.is_some() && name != self.selected {
@@ -1039,6 +1202,39 @@ impl Diff {
         bar
     }
 
+    /// Começa a selecionar em (x, y), por letra, palavra ou linha. Devolve se há código ali.
+    pub fn select(&mut self, x: u16, y: u16, clicks: u8) -> bool {
+        let code = self.areas.code;
+        if !code.contains((x, y).into()) || self.page.doc.note.is_some() {
+            return false;
+        }
+        let old = self.page.side && x <= self.page.parts(code).0.right();
+        let from = self.page.piece(self.top, code, (x, y), old, clicks);
+        self.pick = from.map(|from| Pick { from, to: from, clicks, old, empty: clicks == 1 });
+        self.pick.is_some()
+    }
+
+    /// Leva a seleção até (x, y). Em cima ou embaixo do código, rola.
+    pub fn extend(&mut self, x: u16, y: u16) {
+        let code = self.areas.code;
+        let Some(pick) = &mut self.pick else { return };
+        if y < code.y {
+            self.top = self.top.saturating_sub(1);
+        } else if y >= code.bottom() {
+            self.top = (self.top + 1).min(self.last);
+        }
+        let y = y.clamp(code.y, code.bottom().saturating_sub(1).max(code.y));
+        if let Some(to) = self.page.piece(self.top, code, (x, y), pick.old, pick.clicks) {
+            pick.to = to;
+            pick.empty &= to == pick.from;
+        }
+    }
+
+    /// O código selecionado.
+    pub fn selected(&self) -> Option<String> {
+        self.page.picked(self.pick.as_ref()?)
+    }
+
     /// Arrasta a barra de rolagem até a linha `y`.
     pub fn drag(&mut self, y: u16) {
         let code = self.areas.code;
@@ -1048,7 +1244,8 @@ impl Diff {
 
     // ---- desenho ----
 
-    pub fn draw(&mut self, buf: &mut Buffer, t: &Theme, look: Look, area: Rect) {
+    /// `hover`: o mouse está em cima do caminho.
+    pub fn draw(&mut self, buf: &mut Buffer, t: &Theme, look: Look, area: Rect, hover: bool) {
         for y in area.y..area.bottom() {
             for cell in row_mut(buf, area.x, y, area.width) {
                 cell.reset();
@@ -1057,8 +1254,18 @@ impl Diff {
         }
         // margem de uma coluna dos dois lados
         let (x, w) = (area.x + 1, area.width.saturating_sub(2) as usize);
+        self.areas.path = Rect::default();
         if w < 8 || area.height < 6 {
             return;
+        }
+        if self.list.is_some() {
+            // antes da primeira leitura ele ainda pode mudar
+            let path = Line::from(vec![
+                t.span(if hover { t.accent } else { t.muted }, short(&config::display(&self.dir), w - 2)),
+                t.span(if hover { t.accent } else { t.line }, " ▾"),
+            ]);
+            self.areas.path = Rect { x, y: area.y, width: path.width() as u16, height: 1 };
+            put(buf, x, area.y, path);
         }
         let message = |buf: &mut Buffer, y: u16, text: &str| {
             let chars: Vec<char> = text.chars().collect();
@@ -1081,7 +1288,8 @@ impl Diff {
         let code_y = list.bottom() + 1;
         // a última coluna é a da rolagem
         let code = Rect::new(area.x, code_y, area.width - 1, area.bottom().saturating_sub(code_y));
-        let before = std::mem::replace(&mut self.areas, Areas { list, code });
+        let before = self.areas;
+        (self.areas.list, self.areas.code) = (list, code);
         let side = look.side && area.width >= SIDE && !self.page.doc.uniform;
         if side != self.page.side {
             self.turn(side);
@@ -1103,7 +1311,7 @@ impl Diff {
         match self.page.doc.note {
             Some(note) => message(buf, code.y, note),
             None => {
-                self.page.draw(buf, &Ink::new(t, look), self.top, code);
+                self.page.draw(buf, &Ink::new(t, look), self.top, code, self.pick.as_ref());
                 self.draw_bar(buf, t, code);
             }
         }
@@ -1198,7 +1406,7 @@ mod tests {
             let area = Rect::new(0, 0, w + 6, 14);
             let mut buf = Buffer::empty(area);
             let t = crate::theme::for_config(&Config::default()).0;
-            Page::new(doc, false).draw(&mut buf, &Ink::new(&t, look), 0, area);
+            Page::new(doc, false).draw(&mut buf, &Ink::new(&t, look), 0, area, None);
             let line = |y| (6..w + 6).map(|x| buf[(x, y)].symbol()).collect::<String>().trim_end().to_string();
             let lines: Vec<String> = (0..height(text, w)).map(line).collect();
             assert!((height(text, w)..14).all(|y| line(y).is_empty()));
@@ -1228,7 +1436,7 @@ mod tests {
         let look = Look { side: true, exact: true, colors: true };
         let area = Rect::new(0, 0, 41, 7);
         let mut buf = Buffer::empty(area);
-        page.draw(&mut buf, &Ink::new(&t, look), 0, area);
+        page.draw(&mut buf, &Ink::new(&t, look), 0, area, None);
         let line = |y| (0..41).map(|x| buf[(x, y)].symbol()).collect::<String>().trim_end().to_string();
         assert_eq!(line(1), "   2 fn a(x) {      │   2 fn a(x, y) {");
         assert_eq!(line(3), format!("{}│   4   outra coisa", "╱".repeat(20)));
@@ -1242,6 +1450,52 @@ mod tests {
         let mut doc = Doc::whole("a\nb".into(), Kind::Added);
         doc.study();
         assert!(!Page::new(doc, true).side);
+    }
+
+    #[test]
+    fn seleciona_o_codigo() {
+        let read = |side| {
+            let mut doc = parse("@@ -1,4 +1,4 @@\n um dois\n-fn velha(x)\n+fn nova(é, y)\n+\tlinha comprida demais\n fim\n-so antiga\n".into());
+            doc.study();
+            Page::new(doc, side)
+        };
+        let area = Rect::new(10, 5, 22, 10); // em sequência o código começa na coluna 16 e tem 16
+        let pick = |page: &Page, a: (u16, u16), b: (u16, u16), old: bool, clicks: u8| {
+            let (from, to) = (page.piece(0, area, a, old, clicks).unwrap(), page.piece(0, area, b, old, clicks).unwrap());
+            page.picked(&Pick { from, to, clicks, old, empty: false })
+        };
+        let page = read(false);
+        assert_eq!(pick(&page, (16, 5), (17, 5), false, 1).as_deref(), Some("um"));
+        assert_eq!(pick(&page, (19, 5), (18, 7), false, 1).as_deref(), Some("dois\nfn velha(x)\nfn ")); // sem número nem sinal
+        assert_eq!(pick(&page, (18, 7), (19, 5), false, 1).as_deref(), Some("dois\nfn velha(x)\nfn "));
+        assert_eq!(pick(&page, (24, 7), (24, 7), false, 1).as_deref(), Some("é"));
+        assert_eq!(pick(&page, (20, 7), (20, 7), false, 2).as_deref(), Some("nova"));
+        assert_eq!(pick(&page, (12, 7), (12, 7), false, 3).as_deref(), Some("fn nova(é, y)")); // em cima do número
+        // a linha comprida quebra em duas, e volta inteira: `\tlinha compri` + `da demais`
+        assert_eq!(pick(&page, (16, 9), (17, 9), false, 1).as_deref(), Some("da"));
+        assert_eq!(pick(&page, (16, 8), (31, 9), false, 1).as_deref(), Some("\tlinha comprida demais"));
+        assert_eq!(pick(&page, (16, 10), (30, 14), false, 1).as_deref(), Some("fim\nso antiga")); // embaixo do fim
+
+        // lado a lado: só o lado onde começou
+        let page = read(true);
+        let area = Rect::new(0, 0, 61, 10);
+        let pick = |a, b, old| {
+            let (from, to) = (page.piece(0, area, a, old, 1).unwrap(), page.piece(0, area, b, old, 1).unwrap());
+            page.picked(&Pick { from, to, clicks: 1, old, empty: false }).unwrap()
+        };
+        assert_eq!(pick((5, 0), (20, 3), true), "um dois\nfn velha(x)\nfim");
+        assert_eq!(pick((36, 1), (60, 4), false), "fn nova(é, y)\n\tlinha comprida demais\nfim");
+
+        // qualquer ponto de qualquer tamanho cai numa letra inteira
+        for (side, w) in [false, true].into_iter().flat_map(|side| (0..40).map(move |w| (side, w))) {
+            let page = read(side);
+            for (x, y) in (0..45).flat_map(|x| (0..12).map(move |y| (x, y))) {
+                for (old, clicks) in [(false, 1), (true, 2)] {
+                    let at = page.piece(0, Rect::new(2, 1, w, 9), (x, y), old, clicks);
+                    assert!(at.is_none_or(|(a, b)| page.doc.text.get(a as usize..b as usize).is_some()));
+                }
+            }
+        }
     }
 
     fn sh(dir: &Path, script: &str) {
@@ -1275,13 +1529,34 @@ mod tests {
     /// Se a thread parar, o painel avisa e o loop deixa de esperar por ela.
     #[test]
     fn thread_parada_nao_acorda_o_loop() {
-        let mut d = Diff::new(&std::env::temp_dir()).unwrap();
+        let mut d = Diff::new(Path::new("/proc/self/fdinfo")).unwrap(); // sem nada dentro para procurar
         wait(&mut d);
         assert!(d.fd() >= 0);
         d.ready = UnixStream::pair().unwrap().0; // o outro lado já fechou
         assert!(d.receive());
         assert_eq!((d.fd(), d.next()), (-1, None));
         assert!(matches!(&d.list, Some(Err(why)) if why.contains("abra o diff de novo")));
+    }
+
+    /// Pasta sem git: abre o repositório de dentro com a mudança mais recente, e fica nele.
+    #[test]
+    fn procura_o_repositorio_dentro_da_pasta() {
+        let dir = std::env::temp_dir().join(format!("devtator-dentro-{}", std::process::id()));
+        fs::create_dir_all(dir.join("vazia")).unwrap();
+        let find = |at: &str| {
+            let mut d = Diff::new(&dir.join(at)).unwrap();
+            wait(&mut d);
+            (d.dir().strip_prefix(&dir).unwrap().display().to_string(), d.list.clone().unwrap().map(|l| l.files.len()))
+        };
+        assert_eq!(find("vazia"), ("vazia".into(), Err(NO_REPO.into())));
+        sh(&dir, "for i in parado velho grupo/novo; do mkdir -p $i && cd $i && git init -q . && echo a > a && git add . &&
+            git -c user.name=t -c user.email=t@t commit -qm x && cd - > /dev/null; done
+            echo b > velho/a && touch -d '2 days ago' velho/a && echo b > grupo/novo/b && touch -d '1 day ago' grupo/novo/b");
+        assert_eq!(find(""), ("grupo/novo".into(), Ok(1))); // nem o parado, que tem o commit mais novo
+        sh(&dir, "touch velho/a");
+        assert_eq!(find(""), ("velho".into(), Ok(1)));
+        assert_eq!(find("parado"), ("parado".into(), Ok(0))); // é um repositório: não procura outro
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -1305,7 +1580,7 @@ mod tests {
         let look = Look::new(&Config::default());
         let area = Rect::new(10, 1, 50, 30);
         let mut buf = Buffer::empty(Rect::new(0, 0, 60, 31));
-        d.draw(&mut buf, &t, look, area);
+        d.draw(&mut buf, &t, look, area, false);
         // o arquivo inteiro, aberto um pouco antes da mudança
         assert_eq!((d.page.doc.name.as_str(), d.page.doc.rows.len(), d.top), ("a.txt", 201, 96));
         assert_eq!(d.marks.iter().flatten().count(), 1);
@@ -1330,7 +1605,7 @@ mod tests {
             d.list_top = at;
             d.click(12, d.areas.list.y);
             wait(&mut d);
-            d.draw(&mut buf, &t, look, area);
+            d.draw(&mut buf, &t, look, area, false);
             (d.page.doc.name.clone(), d.page.doc.rows.len(), d.page.doc.note)
         };
         assert_eq!(open("novo.txt"), ("novo.txt".into(), 500, None));
@@ -1348,7 +1623,7 @@ mod tests {
         wait(&mut d);
         assert_eq!(d.selected.as_deref(), Some("a.txt"));
         for (w, h) in [(1, 1), (8, 6), (20, 8), (60, 31)] {
-            d.draw(&mut buf, &t, look, Rect::new(0, 0, w, h));
+            d.draw(&mut buf, &t, look, Rect::new(0, 0, w, h), false);
         }
         fs::remove_dir_all(&dir).unwrap();
     }
@@ -1390,8 +1665,8 @@ mod tests {
             d.replace(doc);
             let area = Rect::new(90, 1, 90, 44);
             let mut buf = Buffer::empty(Rect::new(0, 0, 180, 45));
-            d.draw(&mut buf, &t, look, area);
-            time(&format!("um quadro do painel, lado a lado: {side}"), 2000, &mut || d.draw(&mut buf, &t, look, area));
+            d.draw(&mut buf, &t, look, area, false);
+            time(&format!("um quadro do painel, lado a lado: {side}"), 2000, &mut || d.draw(&mut buf, &t, look, area, false));
             time("trocar de modo", 50, &mut || d.turn(side));
         }
     }
