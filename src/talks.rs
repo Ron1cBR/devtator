@@ -339,6 +339,11 @@ mod tests {
         // aberta: o processo deste teste, que está rodando
         let pid = std::process::id();
         let began = sys::started(&pid.to_string()).unwrap();
+        #[cfg(unix)]
+        {
+            let stat = fs::read_to_string("/proc/self/stat").unwrap();
+            assert_eq!(stat.rsplit(')').next().unwrap().split_whitespace().nth(19), Some(&*began));
+        }
         let session = |id: &str, began: &str| format!("{{\"pid\":{pid},\"sessionId\":\"{id}\",\"procStart\":\"{began}\"}}");
         fs::write(tmp.join(format!("sessions/{pid}.json")), session(&open, &began)).unwrap();
         fs::write(tmp.join("sessions/lixo.json"), "{").unwrap();

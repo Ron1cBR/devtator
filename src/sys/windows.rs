@@ -57,6 +57,9 @@ pub const NOTHING: Wait = None;
 pub const SHELL: &str = "";
 /// O que apaga a palavra num shell: Ctrl+Backspace, que o PowerShell e o cmd já entendem.
 pub const SHELL_ERASE_WORD: &[u8] = b"\x08";
+/// O crossterm só entende as teclas comuns? Com o protocolo novo de teclado, que o Claude liga, o Esc
+/// chega como `ESC [ 27 u`, e aqui ele não lê sequências.
+pub const PLAIN_KEYS: bool = true;
 /// Quanto a saída de um programa pode demorar para chegar depois que ele terminou.
 pub const LATE: Duration = Duration::from_secs(1);
 

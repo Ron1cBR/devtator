@@ -109,6 +109,17 @@ impl Dev {
         self.settle();
     }
 
+    /// Quantos níveis do protocolo novo de teclado estão ligados no terminal.
+    fn new_keys(&self) -> i32 {
+        let out = String::from_utf8_lossy(&self.out);
+        out.split("\x1b[").map(|part| part.starts_with(">1u") as i32 - part.starts_with("<1u") as i32).sum()
+    }
+
+    /// O Esc como o Windows Terminal manda.
+    fn esc(&mut self) {
+        self.press(if self.new_keys() > 0 { "\x1b[27u" } else { ESC });
+    }
+
     fn text(&self) -> String {
         let screen = self.screen.screen();
         screen.rows(0, screen.size().1.get()).map(|line| line.trim_end().to_string() + "\n").collect()
@@ -344,4 +355,49 @@ fn abre_o_cmd_do_path_e_nao_o_do_projeto() {
     dev.until("o programa", |text| text.contains("CERTO --modelo x") || text.contains("ERRADO"));
     assert!(!dev.text().contains("ERRADO"), "{}", dev.text());
     dev.close("npm");
+}
+
+/// O Claude liga o protocolo novo de teclado. Com ele o Esc chega como `ESC [ 27 u`, que o crossterm não
+/// entende no Windows, e não dava para sair do menu.
+#[test]
+fn esc_volta_com_o_teclado_novo() {
+    let mut dev = Dev::open("teclado", "cmd /k prompt $e[$g1u$s", "cmd");
+    dev.press(OPEN);
+    assert_eq!(dev.new_keys(), 1, "o harness não ligou o protocolo: {:?}", String::from_utf8_lossy(&dev.out));
+
+    dev.press(F2);
+    dev.press(ENTER);
+    dev.until("options", |text| text.contains("pasta base"));
+    dev.esc();
+    dev.until("o menu", |text| !text.contains("pasta base") && text.contains("esc continuar"));
+    dev.esc();
+    dev.until("a sessão", |text| !text.contains("esc continuar"));
+    assert_eq!(dev.new_keys(), 1, "o harness ficou sem o protocolo");
+
+    // o campo da pasta do diff, com o teclado no harness
+    dev.press(F3);
+    dev.press("\x1b[1;2R");
+    dev.press("xyz");
+    dev.until("o campo", |text| text.contains("xyz"));
+    assert_eq!(dev.new_keys(), 0);
+    dev.esc();
+    dev.until("o diff", |text| !text.contains("xyz"));
+    assert_eq!(dev.new_keys(), 1);
+
+    // o shell não pediu o protocolo, e o menu dele não pode ligar
+    dev.press(F4);
+    dev.until("o shell", |text| text.contains("proj>"));
+    assert_eq!(dev.new_keys(), 0);
+    dev.press(F6);
+    dev.until("o menu do terminal", |text| text.contains("ampliar"));
+    dev.esc();
+    dev.until("a sessão", |text| !text.contains("ampliar"));
+    // dividir troca o teclado de dono com o menu ainda aberto
+    dev.press(F6);
+    dev.press(ENTER);
+    dev.until("o segundo shell", |text| text.matches("proj>").count() == 2);
+    assert_eq!(dev.new_keys(), 0);
+    dev.press("\x1b[15~"); // F5: volta para o harness
+    assert_eq!(dev.new_keys(), 1, "ligou o protocolo mais de uma vez, ou nenhuma");
+    dev.close("teclado");
 }

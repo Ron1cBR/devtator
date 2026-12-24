@@ -309,8 +309,9 @@ pub fn find(prog: &str) -> Option<PathBuf> {
         return sys::executable(&expand_home(prog));
     }
     let paths = std::env::var_os("PATH")?;
-    // uma pasta relativa no PATH acharia um programa de mesmo nome dentro do projeto
-    std::env::split_paths(&paths).filter(|dir| dir.is_absolute()).find_map(|dir| sys::executable(&dir.join(prog)))
+    // no Windows é este caminho que abre, e uma pasta relativa acharia um de mesmo nome dentro do projeto
+    let trusted = |dir: &PathBuf| cfg!(unix) || dir.is_absolute();
+    std::env::split_paths(&paths).filter(trusted).find_map(|dir| sys::executable(&dir.join(prog)))
 }
 
 /// O programa do comando existe e é executável (caminho direto ou no PATH)?

@@ -406,6 +406,8 @@ struct Session<'a> {
     /// Quem fez a última pergunta ao terminal, e quando.
     asked: Option<(Pane, Instant)>,
     modes: sys::Modes,
+    /// O teclado está com um menu, e os ajustes que o programa pediu estão desfeitos no terminal.
+    lent: bool,
 
     /// Os avisos do sistema: pedido para fechar, programa que terminou, janela que mudou de tamanho.
     events: sys::Events,
@@ -462,6 +464,7 @@ pub fn run(app: &mut App, dir: &Path, cmd: &str) -> io::Result<u8> {
         on_diff: false,
         asked: None,
         modes,
+        lent: false,
         events,
         size,
         stale: false,
@@ -519,7 +522,9 @@ impl Session<'_> {
     /// Deixa o terminal como estava, inclusive o que um programa ligou e não teve tempo de desligar.
     fn leave(&mut self) -> io::Result<()> {
         let mut out = MOUSE_OFF.as_bytes().to_vec();
-        out.extend(self.pane(self.typing).filter.undo());
+        if !self.lent {
+            out.extend(self.pane(self.typing).filter.undo());
+        }
         out.extend(b"\x1b>\x1b[0 q\x1b[0m\x1b[?25h\x1b[?1049l");
         let written = sys::write_out(&out);
         terminal::disable_raw_mode()?;
@@ -574,9 +579,11 @@ impl Session<'_> {
         if pane == self.typing {
             return;
         }
-        let mut out = self.pane(self.typing).filter.undo();
-        out.extend(self.pane(pane).filter.apply());
-        drop(sys::write_out(&out)); // se o terminal fechou, o loop percebe
+        if !self.lent {
+            let mut out = self.pane(self.typing).filter.undo();
+            out.extend(self.pane(pane).filter.apply());
+            drop(sys::write_out(&out)); // se o terminal fechou, o loop percebe
+        }
         for (pane, event) in [(self.typing, FOCUS_OUT), (pane, FOCUS_IN)] {
             let term = self.pane_mut(pane);
             if term.filter.wants_focus() {
@@ -592,7 +599,7 @@ impl Session<'_> {
 
     fn read(&mut self, pane: Pane) -> bool {
         let shown = self.area(&self.layout(), pane).is_some();
-        let typing = self.typing == pane;
+        let typing = self.typing == pane && !self.lent;
         let heard = self.pane_mut(pane).read(typing, FRAME);
         if heard.asked {
             self.asked = Some((pane, Instant::now()));
@@ -930,9 +937,7 @@ impl Session<'_> {
             if self.draw_at().is_some_and(|t| t <= Instant::now()) {
                 self.draw(out)?;
             }
-            // o menu lê as teclas pelo crossterm
-            let menu = self.menu.is_some() || self.pop.is_some();
-            sys::keyboard(if menu { Keyboard::Mouse } else { Keyboard::Bytes });
+            self.lend(self.menu.is_some() || self.pop.is_some());
             let ready = self.wait()?;
             let waiting = self.dirty;
 
@@ -1350,6 +1355,18 @@ impl Session<'_> {
     }
 
     // ---- o menu ----
+
+    /// Passa o teclado para o menu, que lê as teclas pelo crossterm, ou devolve para o programa.
+    fn lend(&mut self, menu: bool) {
+        let lent = menu && sys::PLAIN_KEYS;
+        if lent != self.lent {
+            let filter = &self.pane(self.typing).filter;
+            let out = if lent { filter.undo() } else { filter.apply() };
+            drop(sys::write_out(&out)); // se o terminal fechou, o loop percebe
+            self.lent = lent;
+        }
+        sys::keyboard(if menu { Keyboard::Mouse } else { Keyboard::Bytes });
+    }
 
     /// Abre o menu por cima. O harness continua trabalhando atrás dele.
     fn open_menu(&mut self) {
