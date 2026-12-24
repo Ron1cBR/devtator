@@ -166,7 +166,7 @@ impl App {
                 eye = !eye;
                 continue;
             }
-            let event = event::read()?;
+            let event = sys::read_event()?;
             eye = true;
             if let Event::Resize(..) = event {
                 // tela limpa mesmo que o tamanho seja igual: ir e voltar depressa apaga o que estava
@@ -284,6 +284,7 @@ fn open(app: &mut App) -> io::Result<ExitCode> {
     }));
     let chosen = app.run(&mut terminal);
     sys::mute_if_closed();
+    sys::wait_release();
     send(MOUSE_OFF);
     ratatui::restore();
     match chosen? {

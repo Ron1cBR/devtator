@@ -441,3 +441,46 @@ fn altgr_e_ctrl_espaco() {
     dev.until("o Ctrl+Espaço", |text| text.contains("tecla=0"));
     dev.close("altgr");
 }
+
+/// Quando a tela cresce o ConPTY redesenha o que estava nela, e não pode ser por cima do histórico.
+#[test]
+fn o_historico_continua_inteiro() {
+    let mut dev = Dev::with("historico", &[OPEN, "for /l %i in (1,1,60) do @echo linha-%i-fim\r"]);
+    dev.until("a última linha", |text| text.contains("linha-60-fim"));
+    for size in [(12, 140), (40, 140), (20, 90), (40, 140)] {
+        dev.resize(size);
+        dev.settle();
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    for _ in 0..20 {
+        let text = dev.text();
+        seen.extend(text.split("linha-").filter_map(|part| part.split_once("-fim")?.0.parse::<u32>().ok()));
+        dev.press("\x1b[<64;10;10M");
+    }
+    assert_eq!(seen, (1..=60).collect(), "faltam linhas");
+    dev.close("historico");
+}
+
+/// Abrir o projeto com o mouse não pode fazer o primeiro clique num menu se perder.
+#[test]
+fn o_primeiro_clique_vale() {
+    let mut dev = Dev::open("clique", "cmd /k prompt $s", "cmd");
+    let text = dev.text();
+    let (line, row) = text.lines().enumerate().filter(|(_, row)| row.contains("proj")).last().unwrap();
+    let (line, col) = (line + 1, row.chars().count());
+    dev.term.write_all(format!("\x1b[<0;{col};{line}M").as_bytes()).unwrap();
+    std::thread::sleep(Duration::from_millis(80));
+    dev.press(&format!("\x1b[<0;{col};{line}m"));
+    dev.until("a sessão", |text| text.contains("terminal F4"));
+
+    dev.press(F2);
+    dev.until("o menu", |text| text.contains("esc continuar"));
+    let text = dev.text();
+    let (line, row) = text.lines().enumerate().find(|(_, row)| row.contains("┌┬┐")).expect("a palavra quit");
+    let (line, col) = (line + 2, row.chars().position(|c| c == '┬').unwrap());
+    dev.press(&format!("\x1b[<35;{col};{line}M"));
+    dev.press(&format!("\x1b[<0;{col};{line}M"));
+    dev.press(&format!("\x1b[<0;{col};{line}m"));
+    assert!(dev.processes(0), "o primeiro clique não valeu:\n{}", dev.text());
+    dev.close("clique");
+}

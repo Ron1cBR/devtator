@@ -13,6 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
+use ratatui::crossterm::event::{self, Event};
 pub use libc::{SIGCONT, SIGHUP, SIGKILL, SIGSTOP, SIGTERM};
 use signal_hook::consts::{SIGCHLD, SIGWINCH};
 
@@ -27,7 +28,11 @@ pub const NOTHING: Wait = libc::pollfd { fd: -1, events: 0, revents: 0 };
 /// O shell do usuário.
 pub const SHELL: &str = "exec \"${SHELL:-/bin/sh}\"";
 /// O que apaga a palavra num shell: Alt+Backspace.
-pub const SHELL_ERASE_WORD: &[u8] = b"\x1b\x7f";
+pub fn shell_erase_word() -> &'static [u8] {
+    b"\x1b\x7f"
+}
+/// Quando a tela cresce, o pseudo-terminal redesenha o topo onde estava? Aqui ele não desenha nada.
+pub const REDRAWS_TOP: bool = false;
 /// O crossterm só entende as teclas comuns? Aqui ele entende também o protocolo novo de teclado.
 pub const PLAIN_KEYS: bool = false;
 /// O AltGr chega como Ctrl+Alt? Aqui chega só a letra que ele escreve.
@@ -297,6 +302,14 @@ pub fn prepare() -> io::Result<()> {
 }
 
 pub fn restore() {}
+
+/// O próximo evento do crossterm.
+pub fn read_event() -> io::Result<Event> {
+    event::read()
+}
+
+/// Aqui não há o que esperar: o terminal não guarda o botão do mouse.
+pub fn wait_release() {}
 
 /// No Linux os bytes são sempre os mesmos, para o crossterm e para a sessão.
 pub fn keyboard(_: Keyboard) {}

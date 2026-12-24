@@ -137,11 +137,16 @@ impl Term {
         // refeito, porque o emulador só mostra a tela da frente
         if reflow && cols != self.screen().size().1 && !self.screen().alternate_screen() {
             self.look_back(0);
-            let mut new = rewrap(self.emulator.screen_mut(), rows, cols);
+            let mut new = rewrap(self.emulator.screen_mut(), rows, cols, sys::REDRAWS_TOP);
             // só a tela: o emulador pode estar no meio de uma letra
             std::mem::swap(self.emulator.screen_mut(), new.screen_mut());
         } else {
+            let row = self.screen().cursor_position().0;
             self.emulator.set_size(rows, cols);
+            let pulled = self.screen().cursor_position().0.saturating_sub(row);
+            if sys::REDRAWS_TOP && pulled > 0 {
+                push_back(self.emulator.screen_mut(), pulled);
+            }
         }
         self.program.resize(cols.get(), rows.get());
         self.resized = Instant::now();
@@ -394,10 +399,22 @@ impl Term {
     }
 }
 
+/// Devolve ao histórico as linhas que o emulador puxou para a tela que cresceu: o ConPTY vai desenhar
+/// por cima delas.
+fn push_back(screen: &mut vt100::Screen, rows: u16) {
+    // num emulador limpo: o do programa pode estar no meio de uma letra
+    let mut clean = vt100::Parser::default();
+    std::mem::swap(screen, clean.screen_mut());
+    clean.process(format!("\x1b[{rows}S\x1b[{rows}A").as_bytes());
+    std::mem::swap(screen, clean.screen_mut());
+}
+
 /// A mesma tela, com o histórico, em outra largura. O emulador sozinho corta o fim das linhas e
 /// esquece quais continuavam na de baixo. A linha em que uma letra larga não coube continua quebrada:
 /// nela o emulador não marca que o texto segue embaixo.
-fn rewrap(screen: &mut vt100::Screen, rows: NonZeroU16, cols: NonZeroU16) -> vt100::Parser {
+///
+/// `keep_top`: a tela começa na mesma linha de antes, e nada do histórico volta para ela.
+fn rewrap(screen: &mut vt100::Screen, rows: NonZeroU16, cols: NonZeroU16, keep_top: bool) -> vt100::Parser {
     let mut new = vt100::Parser::new(rows, cols, HISTORY);
     let width = cols.get();
     let (old_rows, old_cols) = (screen.size().0.get() as usize, screen.size().1.get());
@@ -465,7 +482,7 @@ fn rewrap(screen: &mut vt100::Screen, rows: NonZeroU16, cols: NonZeroU16) -> vt1
 
     // depois de um `clear` o topo fica onde estava: senão o que já tinha subido voltaria para a tela
     let rows = rows.get() as usize;
-    let bottom = if cleared { end.max(top + rows - 1) } else { end };
+    let bottom = if cleared || keep_top { end.max(top + rows - 1) } else { end };
     new.process("\r\n".repeat(bottom - end).as_bytes());
     let y = (spot.0 + rows).saturating_sub(bottom.max(rows - 1) + 1);
     let hide = if screen.hide_cursor() { "\x1b[?25l" } else { "" };
@@ -607,7 +624,7 @@ mod tests {
         };
         let to = |e: &mut vt100::Parser, rows, cols| {
             let (rows, cols) = sizes(rows, cols);
-            rewrap(e.screen_mut(), rows, cols)
+            rewrap(e.screen_mut(), rows, cols, false)
         };
         // ir e voltar em qualquer largura é o mesmo que ter nascido nela: texto, cor e cursor
         let long = "\x1b[31mdocker run --rm -it\x1b[0m -v /var/www:/app até o fim\r\n日本\r\n\r\nsai\x1b[44mda\x1b[0m\r\n$ ls -la";
@@ -634,6 +651,44 @@ mod tests {
         assert!(clean.screen().bracketed_paste() && clean.screen().hide_cursor());
     }
 
+    /// No ConPTY, que redesenha a tela por cima: o topo não muda quando ela cresce, e nada se perde.
+    #[test]
+    fn crescer_sem_puxar_o_historico() {
+        /// Tudo, do começo do histórico ao fim da tela, sem as linhas em branco do fim.
+        fn whole(screen: &mut vt100::Screen) -> String {
+            let (past, cols) = (screen.scrollback_len(), screen.size().1.get());
+            let mut out = String::new();
+            for i in (1..=past).rev() {
+                screen.set_scrollback(i);
+                out += &(screen.rows(0, cols).next().unwrap() + "\n");
+            }
+            screen.set_scrollback(0);
+            screen.rows(0, cols).for_each(|row| out += &(row + "\n"));
+            out.trim_end().to_string()
+        }
+        let make = |rows: u16, cols: u16| {
+            let mut e = vt100::Parser::new(at_least_one(rows), at_least_one(cols), HISTORY);
+            (0..40).for_each(|i| e.process(format!("{i:02} {} fim{i:02}\r\n", "ab".repeat(12)).as_bytes()));
+            e.process(b"$ ls");
+            e
+        };
+        // só mais alto: a mesma tela, com espaço embaixo
+        let mut e = make(6, 40);
+        let (before, all) = (e.screen().contents(), whole(e.screen_mut()));
+        let row = e.screen().cursor_position().0;
+        e.set_size(at_least_one(15), at_least_one(40));
+        let pulled = e.screen().cursor_position().0 - row;
+        assert_eq!(pulled, 9);
+        push_back(e.screen_mut(), pulled);
+        assert_eq!((e.screen().contents(), e.screen().cursor_position()), (before, (5, 4)));
+        assert_eq!(whole(e.screen_mut()), all);
+        // qualquer tamanho
+        for (rows, cols) in (3..20).flat_map(|r| (6..70).map(move |c| (r, c))) {
+            let mut there = rewrap(make(6, 20).screen_mut(), at_least_one(rows), at_least_one(cols), true);
+            assert_eq!(whole(there.screen_mut()), whole(make(rows, cols).screen_mut()), "{rows}x{cols}");
+        }
+    }
+
     #[test]
     #[ignore = "medida: cargo test --release requebra_rapido -- --ignored --nocapture"]
     fn requebra_rapido() {
@@ -641,7 +696,7 @@ mod tests {
         let mut e = vt100::Parser::new(rows, cols, HISTORY);
         (0..2100).for_each(|i| e.process(format!("\x1b[3{}m{i} {}\r\n", i % 8, "abc ".repeat(23)).as_bytes()));
         let start = Instant::now();
-        (0..20).for_each(|i| drop(rewrap(e.screen_mut(), rows, at_least_one(60 + i))));
+        (0..20).for_each(|i| drop(rewrap(e.screen_mut(), rows, at_least_one(60 + i), false)));
         eprintln!("histórico cheio: {:?} por mudança", start.elapsed() / 20);
     }
 

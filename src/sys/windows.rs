@@ -11,8 +11,9 @@ use std::process::ExitStatus;
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, Ordering};
 use std::sync::{Arc, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use ratatui::crossterm::event::{self, Event, MouseEventKind};
 use windows_sys::Win32::Foundation::{FILETIME, HANDLE, SYSTEMTIME, WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows_sys::Win32::Storage::FileSystem::{
     FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_SYSTEM, GetShortPathNameW, SYNCHRONIZE,
@@ -22,7 +23,7 @@ use windows_sys::Win32::System::Console::{
     ENABLE_PROCESSED_INPUT, ENABLE_PROCESSED_OUTPUT, ENABLE_QUICK_EDIT_MODE, ENABLE_VIRTUAL_TERMINAL_INPUT,
     ENABLE_VIRTUAL_TERMINAL_PROCESSING, ENABLE_WINDOW_INPUT, GetConsoleMode, GetConsoleTitleW,
     GetNumberOfConsoleInputEvents, INPUT_RECORD, KEY_EVENT, LEFT_CTRL_PRESSED, RIGHT_CTRL_PRESSED,
-    ReadConsoleInputW, SetConsoleCtrlHandler,
+    MOUSE_EVENT, MOUSE_EVENT_RECORD, PeekConsoleInputW, ReadConsoleInputW, SetConsoleCtrlHandler, WriteConsoleInputW,
     SetConsoleMode, SetConsoleTitleW, WINDOW_BUFFER_SIZE_EVENT,
 };
 use windows_sys::Win32::System::DataExchange::{
@@ -56,8 +57,13 @@ pub const NOTHING: Wait = None;
 
 /// O shell do usuário: vazio, porque quem monta a linha é o `shell`.
 pub const SHELL: &str = "";
-/// O que apaga a palavra num shell: Ctrl+Backspace, que o PowerShell e o cmd já entendem.
-pub const SHELL_ERASE_WORD: &[u8] = b"\x08";
+/// O que apaga a palavra num shell: Ctrl+Backspace, que o PowerShell e o cmd já entendem. No bash, Alt+Backspace.
+pub fn shell_erase_word() -> &'static [u8] {
+    let name = shell().0.file_stem().unwrap_or_default().to_ascii_lowercase();
+    if ["cmd", "pwsh", "powershell"].iter().any(|own| name == *own) { b"\x08" } else { b"\x1b\x7f" }
+}
+/// Quando a tela cresce, o pseudo-terminal redesenha o topo onde estava? O ConPTY não conhece o histórico.
+pub const REDRAWS_TOP: bool = true;
 /// O crossterm só entende as teclas comuns? Com o protocolo novo de teclado, que o Claude liga, o Esc
 /// chega como `ESC [ 27 u`, e aqui ele não lê sequências.
 pub const PLAIN_KEYS: bool = true;
@@ -436,9 +442,58 @@ pub fn keyboard(who: Keyboard) {
         Keyboard::Mouse => mouse,
         Keyboard::Bytes => mouse | ENABLE_VIRTUAL_TERMINAL_INPUT,
     };
-    if INPUT.swap(wanted, Ordering::Relaxed) != wanted {
+    if INPUT.load(Ordering::Relaxed) != wanted {
+        if who == Keyboard::Bytes {
+            wait_release();
+        }
+        INPUT.store(wanted, Ordering::Relaxed);
         set_mode(stdin(), wanted);
+        if wanted == mouse {
+            // quem soltou o botão do último clique pode ter sido a sessão, e o crossterm não veria o próximo
+            let mut free = INPUT_RECORD { EventType: MOUSE_EVENT as u16, ..Default::default() };
+            free.Event.MouseEvent = MOUSE_EVENT_RECORD::default();
+            // SAFETY: um registro inteiro, com nenhum botão apertado.
+            unsafe { WriteConsoleInputW(stdin(), &free, 1, &mut 0) };
+        }
     }
+}
+
+/// O botão do mouse está apertado, até onde as telas viram.
+static HELD: AtomicBool = AtomicBool::new(false);
+
+/// O próximo evento do crossterm.
+pub fn read_event() -> io::Result<Event> {
+    let event = event::read()?;
+    if let Event::Mouse(mouse) = &event {
+        match mouse.kind {
+            MouseEventKind::Down(_) => HELD.store(true, Ordering::Relaxed),
+            MouseEventKind::Up(_) | MouseEventKind::Moved => HELD.store(false, Ordering::Relaxed),
+            _ => {}
+        }
+    }
+    Ok(event)
+}
+
+/// Espera o botão do mouse soltar, sem tirar nada da fila. Na sessão o console só repassa os bytes do
+/// mouse: ele acharia que o botão continua apertado, e o próximo clique num menu não valeria.
+pub fn wait_release() {
+    let start = Instant::now();
+    while HELD.load(Ordering::Relaxed) && start.elapsed() < Duration::from_millis(400) {
+        let mut n = 0;
+        // SAFETY: zeros são um valor válido, e a leitura respeita o tamanho do vetor. O tipo diz qual
+        // parte do registro vale.
+        let free = unsafe {
+            let mut records: [INPUT_RECORD; 256] = std::mem::zeroed();
+            PeekConsoleInputW(stdin(), records.as_mut_ptr(), records.len() as u32, &mut n);
+            let mut mouse = records[..n as usize].iter().filter(|r| r.EventType == MOUSE_EVENT as u16);
+            mouse.any(|r| r.Event.MouseEvent.dwButtonState & 0x1f == 0)
+        };
+        if free {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    HELD.store(false, Ordering::Relaxed);
 }
 
 pub fn pause() {}

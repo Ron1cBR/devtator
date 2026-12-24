@@ -42,7 +42,7 @@ const CTRL_C: u8 = 0x03;
 const CTRL_Z: u8 = 0x1a;
 /// O que o emulador manda no Ctrl+Backspace. Para o shell e o Claude é o mesmo que apagar uma letra.
 const CTRL_BACKSPACE: u8 = 0x08;
-/// Alt+Backspace: no Claude, apaga a palavra. No shell, é o `sys::SHELL_ERASE_WORD`.
+/// Alt+Backspace: no Claude, apaga a palavra. No shell, é o `sys::shell_erase_word`.
 const ERASE_WORD: &[u8] = b"\x1b\x7f";
 /// O terminal de verdade ganhou e perdeu o foco.
 const FOCUS_IN: &[u8] = b"\x1b[I";
@@ -329,6 +329,28 @@ fn split_input(bytes: &[u8], replies: bool) -> (Vec<Input>, Vec<u8>) {
         }
     }
     (out, Vec::new())
+}
+
+/// Só Ctrl+C, uma ou mais vezes? No protocolo novo de teclado, que o Claude liga, ele é `ESC [ 99 ; 5 u`.
+fn is_ctrl_c(mut keys: &[u8]) -> bool {
+    /// Caps Lock e Num Lock, que podem vir junto.
+    const LOCKS: u16 = 64 | 128;
+    while let Some(first) = keys.first() {
+        if *first == CTRL_C {
+            keys = &keys[1..];
+            continue;
+        }
+        let Some(end) = keys.iter().position(|k| *k == b'u') else { return false };
+        let args = keys[..end].strip_prefix(b"\x1b[").and_then(|args| std::str::from_utf8(args).ok());
+        let Some((codes, held)) = args.and_then(|args| args.split_once(';')) else { return false };
+        // `1089::99`: num teclado russo, a letra e a tecla de sempre
+        let held = held.split([':', ';']).next().and_then(|n| n.parse::<u16>().ok()).unwrap_or(1);
+        if !codes.split(':').any(|code| code == "99") || held.saturating_sub(1) & !LOCKS != 4 {
+            return false;
+        }
+        keys = &keys[end + 1..];
+    }
+    true
 }
 
 /// O que está embaixo do ponteiro.
@@ -1118,7 +1140,7 @@ impl Session<'_> {
         let Some(diff) = self.diff.as_mut().filter(|_| self.on_diff) else { return false };
         // sem nada selecionado o Ctrl+C também fica aqui: interromper o Claude ou um comando sem
         // querer seria pior
-        if keys.iter().all(|k| *k == CTRL_C) {
+        if is_ctrl_c(keys) {
             if let Some(text) = diff.selected() {
                 clipboard::copy(&text);
             }
@@ -1143,7 +1165,7 @@ impl Session<'_> {
         let erase = !keys.is_empty() && keys.iter().all(|k| *k == CTRL_BACKSPACE);
         // num programa aberto pelo shell (vim) a tecla é dele
         if erase && term.edits_line() && !(shell && term.busy()) {
-            term.push(&if shell { sys::SHELL_ERASE_WORD } else { ERASE_WORD }.repeat(keys.len()));
+            term.push(&if shell { sys::shell_erase_word() } else { ERASE_WORD }.repeat(keys.len()));
         } else {
             term.push(keys);
         }
@@ -1429,7 +1451,7 @@ impl Session<'_> {
     fn pop_input(&mut self) -> io::Result<()> {
         // com zero, o `use-dev-tty` do crossterm nem olha o teclado
         while self.pop.is_some() && event::poll(Duration::from_millis(1))? {
-            let event = event::read()?;
+            let event = sys::read_event()?;
             let diff = self.layout().diff.unwrap_or_default();
             self.dirty = true;
             match (&mut self.pop, event) {
@@ -1479,7 +1501,7 @@ impl Session<'_> {
         // com zero, o `use-dev-tty` do crossterm nem olha o teclado
         while event::poll(Duration::from_millis(1))? {
             let Some(open) = &mut self.menu else { break };
-            let answer = match event::read()? {
+            let answer = match sys::read_event()? {
                 Event::Key(key) if key.kind == KeyEventKind::Press => open.menu.key(key, &self.app.config),
                 // o botão do header também fecha
                 Event::Mouse(ev)
@@ -1648,6 +1670,17 @@ mod tests {
     const NOTHING: Open = Open { diff: None, shell: false, typing: false, shell_last: false, split: HALF, bar: HALF };
     const DIFF: Open = Open { diff: Some(MIN_SIDE), ..NOTHING };
     const BOTH: Open = Open { shell: true, typing: true, ..DIFF };
+
+    /// No diff ele copia. Se passasse para o Claude, o segundo fecharia a sessão.
+    #[test]
+    fn ctrl_c_nos_dois_protocolos() {
+        for yes in ["\x03", "\x03\x03", "\x1b[99;5u", "\x1b[99;5u\x1b[99;5u", "\x1b[99;133u", "\x1b[99;5:1u", "\x1b[1089::99;5u"] {
+            assert!(is_ctrl_c(yes.as_bytes()), "{yes:?}");
+        }
+        for no in ["c", "\x03c", "\x1b[99u", "\x1b[99;6u", "\x1b[99;1u", "\x1b[118;5u", "\x1b[A", "\x1b[I", "\x1b[99;5", "u"] {
+            assert!(!is_ctrl_c(no.as_bytes()), "{no:?}");
+        }
+    }
 
     #[test]
     fn separa_mouse_teclas_e_atalhos() {
