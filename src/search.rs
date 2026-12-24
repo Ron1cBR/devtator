@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::time::SystemTime;
 
 use ratatui::buffer::Buffer;
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use ratatui::crossterm::event::{KeyCode, KeyEvent, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::Line;
 
@@ -278,7 +278,7 @@ impl Search {
     }
 
     pub fn key(&mut self, key: KeyEvent, cfg: &Config) -> Action {
-        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let ctrl = input::holds_ctrl(key);
         match key.code {
             KeyCode::Esc if !self.query.is_empty() => {
                 self.query.clear();
@@ -444,11 +444,11 @@ impl Search {
 
 #[cfg(test)]
 mod tests {
-    use super::{Buffer, KeyModifiers, MouseButton, MouseEvent, MouseEventKind, Search, fuzzy};
+    use super::{Buffer, MouseButton, MouseEvent, MouseEventKind, Search, fuzzy};
     use crate::Action;
     use crate::talks::Talk;
     use crate::config::Config;
-    use ratatui::crossterm::event::{KeyCode, KeyEvent};
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
     #[test]
     fn volta_acima_da_base() {

@@ -74,7 +74,7 @@ impl TextInput {
 
     /// Teclas de edição. Devolve true se a tecla foi tratada.
     pub fn key(&mut self, key: KeyEvent) -> bool {
-        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let ctrl = holds_ctrl(key);
         let len = self.len();
         match key.code {
             _ if erases_word(key) => {
@@ -114,6 +114,11 @@ impl TextInput {
         }
         true
     }
+}
+
+/// O Ctrl está apertado? O AltGr não conta: para o Windows ele é Ctrl+Alt, e escreve letras.
+pub fn holds_ctrl(key: KeyEvent) -> bool {
+    key.modifiers.contains(KeyModifiers::CONTROL) && !(cfg!(windows) && key.modifiers.contains(KeyModifiers::ALT))
 }
 
 /// Trecho do caminho onde está o cursor: de depois da `/` anterior até a próxima `/`.
@@ -193,6 +198,17 @@ mod tests {
     fn press(input: &mut TextInput, code: KeyCode, ctrl: bool) {
         let mods = if ctrl { KeyModifiers::CONTROL } else { KeyModifiers::NONE };
         input.key(KeyEvent::new(code, mods));
+    }
+
+    /// No ABNT2 sem a tecla da `/`, ela é AltGr+Q.
+    #[cfg(windows)]
+    #[test]
+    fn altgr_escreve() {
+        let mut t = TextInput::new("C:".into());
+        t.key(KeyEvent::new(KeyCode::Char('/'), KeyModifiers::CONTROL | KeyModifiers::ALT));
+        assert_eq!(t.text, "C:/");
+        press(&mut t, KeyCode::Char('q'), true);
+        assert_eq!(t.text, "C:/");
     }
 
     #[test]

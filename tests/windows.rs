@@ -20,7 +20,8 @@ use windows_sys::Win32::Foundation::{CloseHandle, FILETIME};
 use windows_sys::Win32::System::Threading::{GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
 
 const OPEN: &str = "proj\r";
-const ESC: &str = "\x1b";
+/// No formato do Windows Terminal. Um ESC solto o console junta com a tecla seguinte.
+const ESC: &str = "\x1b[27;1;27;1;0;1_\x1b[27;1;27;0;0;1_";
 const F2: &str = "\x1bOQ";
 const F3: &str = "\x1bOR";
 const F4: &str = "\x1bOS";
@@ -400,4 +401,25 @@ fn esc_volta_com_o_teclado_novo() {
     dev.press("\x1b[15~"); // F5: volta para o harness
     assert_eq!(dev.new_keys(), 1, "ligou o protocolo mais de uma vez, ou nenhuma");
     dev.close("teclado");
+}
+
+/// Uma tecla como o Windows Terminal manda para o console: apertou e soltou.
+fn record(key: u16, unit: u16, held: u32) -> String {
+    format!("\x1b[{key};0;{unit};1;{held};1_\x1b[{key};0;{unit};0;{held};1_")
+}
+
+/// O AltGr chega como Ctrl+Alt, e o Ctrl+Espaço como um zero.
+#[test]
+fn altgr_e_ctrl_espaco() {
+    let ask = "powershell -NoProfile -Command $k = [Console]::ReadKey($true); echo tecla=$([int]$k.KeyChar)$($k.Modifiers); sleep 60";
+    let mut dev = Dev::open("altgr", ask, "cmd");
+    fs::create_dir_all(dev.tmp.join("base/çaçá")).unwrap();
+    dev.press(&record(0, 'ç' as u16, 0x9));
+    dev.until("a busca com ç", |text| text.contains("ç█"));
+    dev.press(ESC);
+    dev.press(OPEN);
+    std::thread::sleep(Duration::from_secs(2)); // o PowerShell ainda está abrindo
+    dev.press(&record(50, 0, 0x8));
+    dev.until("o Ctrl+Espaço", |text| text.contains("tecla=0"));
+    dev.close("altgr");
 }

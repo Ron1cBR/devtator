@@ -21,7 +21,8 @@ use windows_sys::Win32::System::Console::{
     CTRL_BREAK_EVENT, ENABLE_ECHO_INPUT, ENABLE_EXTENDED_FLAGS, ENABLE_LINE_INPUT, ENABLE_MOUSE_INPUT,
     ENABLE_PROCESSED_INPUT, ENABLE_PROCESSED_OUTPUT, ENABLE_QUICK_EDIT_MODE, ENABLE_VIRTUAL_TERMINAL_INPUT,
     ENABLE_VIRTUAL_TERMINAL_PROCESSING, ENABLE_WINDOW_INPUT, GetConsoleMode, GetConsoleTitleW,
-    GetNumberOfConsoleInputEvents, INPUT_RECORD, KEY_EVENT, ReadConsoleInputW, SetConsoleCtrlHandler,
+    GetNumberOfConsoleInputEvents, INPUT_RECORD, KEY_EVENT, LEFT_CTRL_PRESSED, RIGHT_CTRL_PRESSED,
+    ReadConsoleInputW, SetConsoleCtrlHandler,
     SetConsoleMode, SetConsoleTitleW, WINDOW_BUFFER_SIZE_EVENT,
 };
 use windows_sys::Win32::System::DataExchange::{
@@ -33,7 +34,7 @@ use windows_sys::Win32::System::Threading::{
     GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, WaitForMultipleObjects, WaitForSingleObject,
 };
 use windows_sys::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_MENU;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_MENU, VkKeyScanW};
 
 use super::conpty::{self, ENDED, Launch, Output, wake, wake_event};
 use super::{Keyboard, Local, State, Woke};
@@ -84,6 +85,11 @@ impl Program {
     /// Roda o comando num pseudo-terminal novo.
     pub fn open(cmd: &str, dir: &Path, (cols, rows): (u16, u16), _: &Modes) -> io::Result<Self> {
         let (program, line) = if cmd == SHELL { shell() } else { command_line(cmd) };
+        let cmd_exe = program.as_os_str().eq_ignore_ascii_case(system("cmd.exe"));
+        if cmd_exe && dir.to_string_lossy().starts_with(r"\\") {
+            // ele abriria em `C:\Windows`, sem avisar, e a IA trabalharia lá
+            return Err(io::Error::other(r"o cmd não abre pasta de rede (\\...). Ligue ela a uma letra, como Z:, no Explorer"));
+        }
         let version = ("DEVTATOR", OsStr::new(env!("CARGO_PKG_VERSION")));
         let launch = Launch { program: Some(&program), line: line.as_ref(), dir, env: &[version] };
         conpty::Program::open(&launch, cols, rows).map(|program| Self(Some(program)))
@@ -213,6 +219,7 @@ fn shell() -> (PathBuf, String) {
     let own = std::env::var("SHELL").ok().filter(clear).and_then(|p| config::find(&p));
     let path = own
         .filter(|path| is_exe(path))
+        .map(real_bash)
         .or_else(|| config::find("pwsh"))
         .or_else(|| config::find("powershell"))
         .unwrap_or_else(|| system("cmd.exe"));
@@ -224,6 +231,14 @@ fn shell() -> (PathBuf, String) {
     };
     let line = format!("\"{}\"{args}", path.display());
     (path, line)
+}
+
+/// O `Git\bin\bash.exe` só abre o `Git\usr\bin\bash.exe` e fica esperando: a pasta e os processos que
+/// interessam são os do segundo.
+fn real_bash(path: PathBuf) -> PathBuf {
+    let real = path.parent().and_then(Path::parent).map(|git| git.join(r"usr\bin\bash.exe"));
+    let wrapper = path.ends_with(r"bin\bash.exe") && !path.ends_with(r"usr\bin\bash.exe");
+    real.filter(|real| wrapper && real.is_file()).unwrap_or(path)
 }
 
 // ---- a espera ----
@@ -463,8 +478,10 @@ pub fn read_tty() -> Option<Vec<u8>> {
                 let (code, unit) = (key.wVirtualKeyCode, key.uChar.UnicodeChar);
                 // Alt + números: a letra só vem quando o Alt solta
                 let alt_code = key.bKeyDown == 0 && code == VK_MENU && unit != 0;
-                // com o código zero é um pedaço de sequência, e o zero dela é o Ctrl+Espaço
-                if alt_code || key.bKeyDown != 0 && (unit != 0 || code == 0) {
+                // o Ctrl+Espaço é o zero, e chega como a tecla que faria um zero neste teclado
+                let ctrl = key.dwControlKeyState & (LEFT_CTRL_PRESSED | RIGHT_CTRL_PRESSED) != 0;
+                let nul = code == 0 || ctrl && code == VkKeyScanW(0) as u16 & 0xff;
+                if alt_code || key.bKeyDown != 0 && (unit != 0 || nul) {
                     units.extend(std::iter::repeat_n(unit, key.wRepeatCount.max(1) as usize));
                 }
             }
@@ -572,8 +589,13 @@ pub fn resolve(path: &Path) -> io::Result<PathBuf> {
     }
 }
 
-/// O caminho com a letra do disco maiúscula, como o `resolve` devolve. O VS Code abre o Claude em `c:\`.
+/// O caminho com as maiúsculas do disco, como o `resolve` devolve: o `cd c:\users` do PowerShell e o VS Code
+/// deixam como a pessoa escreveu.
 pub fn usual(path: PathBuf) -> PathBuf {
+    let same = |real: &PathBuf| real.to_string_lossy().to_lowercase() == path.to_string_lossy().to_lowercase();
+    if let Some(real) = resolve(&path).ok().filter(same) {
+        return real;
+    }
     match path.to_str() {
         Some(text) if text.as_bytes().get(1) == Some(&b':') => (text[..1].to_ascii_uppercase() + &text[1..]).into(),
         _ => path,
@@ -673,6 +695,27 @@ mod tests {
         std::fs::remove_dir_all(&tmp).unwrap();
     }
 
+    /// Em pasta de rede o cmd abre em `C:\Windows` sem avisar.
+    #[test]
+    fn cmd_recusa_pasta_de_rede() {
+        let open = |cmd: &str| Program::open(cmd, Path::new(r"\\localhost\C$"), (80, 24), &Modes);
+        assert!(open("cmd /c exit").is_err_and(|e| e.to_string().contains("rede")));
+        assert!(open("cmd /c exit | more").is_err_and(|e| e.to_string().contains("rede")));
+    }
+
+    #[test]
+    fn bash_do_git_sem_o_intermediario() {
+        let git = std::env::temp_dir().join(format!("devtator-bash-{}", std::process::id()));
+        for dir in [r"bin", r"usr\bin"] {
+            std::fs::create_dir_all(git.join(dir)).unwrap();
+            std::fs::write(git.join(dir).join("bash.exe"), "").unwrap();
+        }
+        let real = git.join(r"usr\bin\bash.exe");
+        assert_eq!((real_bash(git.join(r"bin\bash.exe")), real_bash(real.clone())), (real.clone(), real));
+        assert_eq!(real_bash(r"C:\msys\bin\bash.exe".into()), Path::new(r"C:\msys\bin\bash.exe"));
+        std::fs::remove_dir_all(&git).unwrap();
+    }
+
     #[test]
     fn pastas_na_forma_comum() {
         let tmp = std::env::temp_dir().join(format!("devtator-forma-{}", std::process::id()));
@@ -683,6 +726,8 @@ mod tests {
         assert_eq!(resolve(Path::new(&typed)).unwrap().as_os_str(), real.join("Projeto").as_os_str());
         assert!(resolve(&tmp.join("nada")).is_err());
         assert_eq!(usual(r"c:\a\B".into()).as_os_str(), r"C:\a\B");
+        let typed = real.join("Projeto").to_string_lossy().to_lowercase();
+        assert_eq!(usual(typed.into()).as_os_str(), real.join("Projeto").as_os_str());
         assert_eq!(usual(r"\\pc\a".into()).as_os_str(), r"\\pc\a");
         std::fs::remove_dir_all(&tmp).unwrap();
     }

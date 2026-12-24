@@ -40,6 +40,8 @@ Usar o devtator no Windows como no Linux: a mesma busca, a sessão, o git diff, 
 
 - O terminal do Git Bash (mintty) não é um console do Windows. Nele o devtator avisa, e abre com `winpty devtator`. O Git Bash dentro do Windows Terminal funciona direto.
 - Ao encolher a janela, o que sai por cima fica no histórico, mas não volta sozinho para a tela quando ela cresce.
+- No PowerShell do `F4`, `Shift+Enter` vale como `Enter`: roda o comando em vez de abrir outra linha. No Claude ele funciona, porque o Claude pede o protocolo novo de teclado.
+- O `cmd` não abre pasta de rede (`\\servidor\...`). Com um harness `.cmd`, o devtator avisa em vez de abrir em `C:\Windows`. Com a pasta ligada a uma letra, funciona.
 - O `.exe` não é assinado.
 
 ## Critérios de aceite

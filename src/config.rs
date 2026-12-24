@@ -287,12 +287,12 @@ pub fn git_branch(dir: &Path) -> Option<String> {
     }
 }
 
-/// Programa que o comando roda (ignora variáveis como `FOO=1` no começo). Entre aspas ele pode ter
-/// espaços, como em `"C:/Program Files/..."`.
+/// Programa que o comando roda (ignora variáveis como `FOO=1` no começo, que o Windows não aceita). Entre
+/// aspas ele pode ter espaços, como em `"C:/Program Files/..."`.
 pub fn program(cmd: &str) -> Option<&str> {
     match cmd.trim_start().strip_prefix('"') {
         Some(rest) => rest.split('"').next().filter(|p| !p.is_empty()),
-        None => cmd.split_whitespace().find(|t| !t.contains('=')),
+        None => cmd.split_whitespace().find(|t| cfg!(windows) || !t.contains('=')),
     }
 }
 
@@ -326,7 +326,7 @@ mod tests {
     #[test]
     fn programa_do_comando() {
         assert_eq!(program("claude --dangerously-skip-permissions"), Some("claude"));
-        assert_eq!(program("FOO=1 codex"), Some("codex"));
+        assert_eq!(program("FOO=1 codex"), Some(if cfg!(windows) { "FOO=1" } else { "codex" }));
         assert_eq!(program("   "), None);
         assert_eq!(program("\"C:/Program Files/x y.exe\" --z"), Some("C:/Program Files/x y.exe"));
         assert_eq!(program("\""), None);
