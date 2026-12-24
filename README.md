@@ -32,7 +32,7 @@ No Windows 10 (1809 ou mais novo) e 11, no PowerShell:
 irm https://raw.githubusercontent.com/mateusgomst/devtator/main/install.ps1 | iex
 ```
 
-Depois é só abrir com `dev`. Para atualizar, rode o mesmo comando.
+Depois é só abrir com `dev`. Para atualizar, rode o mesmo comando. No Windows, veja também o [passo a passo](#windows-passo-a-passo).
 
 O script instala o `.deb` no Debian, no Ubuntu e derivados. Nas outras distros, põe o binário em `~/.local/bin`. No Windows, em `%LOCALAPPDATA%\Programs\devtator`, sem pedir administrador.
 
@@ -53,11 +53,79 @@ sudo dpkg -r devtator                      # Debian, Ubuntu e derivados
 rm ~/.local/bin/devtator ~/.local/bin/dev  # outras distros
 ```
 
+No Windows, apague a pasta e tire do `Path` a linha dela (veja [como abrir o `Path`](#pôr-no-path-à-mão)):
+
 ```powershell
-Remove-Item -Recurse "$env:LOCALAPPDATA\Programs\devtator"  # Windows
+Remove-Item -Recurse "$env:LOCALAPPDATA\Programs\devtator"
 ```
 
 </details>
+
+### Windows, passo a passo
+
+1. Abra o menu Iniciar, digite `powershell` e aperte `Enter`. Não precisa ser como administrador.
+2. Cole o comando e aperte `Enter`:
+
+   ```powershell
+   irm https://raw.githubusercontent.com/mateusgomst/devtator/main/install.ps1 | iex
+   ```
+
+   Ele baixa o programa, confere o arquivo, põe em `%LOCALAPPDATA%\Programs\devtator` e **já acrescenta essa pasta ao PATH**, a lista de pastas onde o Windows procura os comandos. É por isso que o `dev` abre de qualquer lugar.
+3. Quando aparecer `Pronto. Abra com: dev`, o comando já funciona nessa janela. Os **outros terminais que já estavam abertos** não enxergam o PATH novo: feche todos e abra de novo, de preferência o Windows Terminal. No terminal do VS Code, feche e abra o VS Code.
+4. Digite:
+
+   ```powershell
+   dev
+   ```
+
+5. Na primeira vez, escolha a pasta onde ficam os seus projetos e a IA que você usa. Está pronto.
+
+Se você já tinha outro programa chamado `dev`, o instalador não mexe nele. Nesse caso, abra com `devtator`.
+
+#### Instalar pelo código
+
+Serve para testar uma versão que ainda não foi publicada. Precisa do [Git](https://git-scm.com) e do [Rust](https://rustup.rs), que no Windows pede também as ferramentas de C++ da Microsoft: o instalador dele oferece. No PowerShell:
+
+```powershell
+git clone https://github.com/mateusgomst/devtator
+cd devtator
+cargo build --release
+
+$pasta = "$env:LOCALAPPDATA\Programs\devtator"
+New-Item -ItemType Directory -Force $pasta
+Copy-Item target\release\devtator.exe "$pasta\devtator.exe"
+Copy-Item target\release\devtator.exe "$pasta\dev.exe"
+```
+
+Falta só pôr a pasta no PATH.
+
+#### Pôr no PATH à mão
+
+Só é preciso se você copiou o programa você mesmo, ou se o `dev` não abrir:
+
+1. Aperte `Win+R`, cole a linha abaixo e aperte `Enter`. Ela abre as variáveis de ambiente:
+
+   ```text
+   rundll32 sysdm.cpl,EditEnvironmentVariables
+   ```
+
+2. Na lista de cima, a do seu usuário, escolha `Path` e clique em **Editar**.
+3. Clique em **Novo** e cole:
+
+   ```text
+   %USERPROFILE%\AppData\Local\Programs\devtator
+   ```
+
+4. Clique em **OK** nas duas janelas, feche todos os terminais e abra um novo.
+
+#### O `dev` não abre?
+
+| O que acontece | O que fazer |
+|---|---|
+| `dev` não é reconhecido | Feche todos os terminais e abra um novo. Se continuar, [ponha no PATH à mão](#pôr-no-path-à-mão) |
+| Abre outro programa | `Get-Command dev` mostra qual é. Use `devtator` |
+| `este terminal não é um console do Windows` | É o terminal do Git Bash. Use o Windows Terminal, ou `winpty devtator` |
+| `não encontrado no PATH`, embaixo da busca | Falta instalar a IA, ou o comando dela é outro: mude em `F2` → `options` |
 
 ## O que ele faz
 
