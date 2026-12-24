@@ -6,6 +6,9 @@
 //! O terminal da sessão também não pode deixar nada para trás.
 //!
 //! E mudar o tamanho da janela, a qualquer hora, não pode quebrar nenhuma tela.
+//!
+//! Só no Linux. Os do Windows estão em `tests/windows.rs`.
+#![cfg(unix)]
 
 use std::fs::{self, File};
 use std::io::{Read, Write};

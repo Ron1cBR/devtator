@@ -1,6 +1,6 @@
 //! Tela de busca: o nome e a pasta atual, o campo, as últimas conversas e a lista de pastas.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::SystemTime;
 
 use ratatui::buffer::Buffer;
@@ -89,8 +89,7 @@ pub fn fuzzy(query: &str, name: &str) -> Option<(usize, Vec<usize>)> {
 
 /// Nome do programa do harness, para o canto da caixa. Ex.: `claude`.
 pub fn harness_name(cmd: &str) -> String {
-    let prog = config::program(cmd).unwrap_or("harness");
-    Path::new(prog).file_name().and_then(|n| n.to_str()).unwrap_or(prog).to_string()
+    config::program_name(config::program(cmd).unwrap_or("harness")).to_string()
 }
 
 impl Search {
@@ -434,7 +433,7 @@ impl Search {
             let color = if on { t.fg } else { t.muted };
             if place > 0 {
                 let dir = talk.dir.strip_prefix(&self.base).ok().filter(|d| !d.as_os_str().is_empty());
-                let dir = dir.unwrap_or(&talk.dir).display().to_string();
+                let dir = config::text(dir.unwrap_or(&talk.dir));
                 put(buf, x + room + 2, y, t.path(&dir, &[], Style::new().fg(color), PLACE as usize));
             }
             let ago = Line::from(t.span(color, talk.ago(now)));
@@ -455,7 +454,7 @@ mod tests {
     fn volta_acima_da_base() {
         let tmp = std::env::temp_dir().join(format!("devtator-up-{}", std::process::id()));
         std::fs::create_dir_all(tmp.join("a/b")).unwrap();
-        let tmp = std::fs::canonicalize(tmp).unwrap();
+        let tmp = crate::sys::resolve(&tmp).unwrap();
         let cfg = Config::default();
         let mut s = Search::new(tmp.join("a/b"), "sh");
         s.key(KeyEvent::from(KeyCode::Left), &cfg);
@@ -464,7 +463,7 @@ mod tests {
         for _ in 0..64 {
             s.key(KeyEvent::from(KeyCode::Left), &cfg);
         }
-        assert_eq!(s.cwd, std::path::PathBuf::from("/")); // para na raiz, sem travar
+        assert_eq!(Some(s.cwd.as_path()), tmp.ancestors().last()); // para na raiz, sem travar
         std::fs::remove_dir_all(&tmp).unwrap();
     }
 
@@ -474,7 +473,7 @@ mod tests {
         for d in ["conflor/loja", "conflor/geo", "zeta/loja", "outra"] {
             std::fs::create_dir_all(tmp.join(d)).unwrap();
         }
-        let tmp = std::fs::canonicalize(tmp).unwrap();
+        let tmp = crate::sys::resolve(&tmp).unwrap();
         let cfg = Config::default();
         let mut s = Search::new(tmp.clone(), "sh");
         let shown = |s: &Search| -> Vec<String> { s.filtered.iter().map(|(i, _)| s.list()[*i].path.clone()).collect() };

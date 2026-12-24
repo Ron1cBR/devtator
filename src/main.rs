@@ -9,12 +9,12 @@ mod menu;
 mod options;
 mod panes;
 mod projects;
-mod pty;
 mod search;
 mod session;
 mod shell_menu;
 mod start;
 mod syntax;
+mod sys;
 mod talks;
 mod term;
 mod theme;
@@ -107,7 +107,7 @@ impl App {
     /// Nome curto de uma pasta: a partir da pasta base, ou o caminho inteiro se estiver fora dela.
     fn label(&self, dir: &Path) -> String {
         let base = config::resolve_dir(&self.config.base_dir);
-        match base.and_then(|b| dir.strip_prefix(b).ok().map(|p| p.display().to_string())) {
+        match base.and_then(|b| dir.strip_prefix(b).ok().map(config::text)) {
             Some(path) if !path.is_empty() => path,
             _ => config::display(dir),
         }
@@ -159,6 +159,7 @@ impl App {
                 mouse = wanted;
                 send(MOUSE_OFF);
                 send(mouse);
+                sys::keyboard(if mouse == MOUSE_OFF { sys::Keyboard::Keys } else { sys::Keyboard::Mouse });
             }
             self.draw(terminal, eye)?;
             if !event::poll(BLINK)? {
@@ -244,6 +245,7 @@ fn real_main() -> io::Result<ExitCode> {
     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
         return Err(io::Error::other("devtator precisa rodar num terminal"));
     }
+    sys::prepare()?;
 
     // --config: config com erro não impede abrir as opções (e ser regravada)
     let saved = if has("--config") { config::load().ok().flatten() } else { config::load()? };
@@ -256,6 +258,7 @@ fn real_main() -> io::Result<ExitCode> {
     send(&format!("{}\x1b]2;devtator\x07", session::TITLE_SAVE));
     let result = open(&mut app);
     send(session::TITLE_BACK);
+    sys::restore();
     result
 }
 
@@ -274,12 +277,13 @@ fn open(app: &mut App) -> io::Result<ExitCode> {
             send(RESET); // antes de sair da tela: alguns terminais guardam o teclado de cada uma
             restore(info);
             send(session::TITLE_BACK);
+            sys::restore();
             // sair já: o resto de um quadro ainda na fila sujaria o shell
             std::process::exit(101);
         }
     }));
     let chosen = app.run(&mut terminal);
-    pty::mute_if_closed();
+    sys::mute_if_closed();
     send(MOUSE_OFF);
     ratatui::restore();
     match chosen? {

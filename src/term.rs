@@ -1,10 +1,8 @@
 //! Um programa rodando num pseudo-terminal, desenhado num emulador na memória. O harness e o
 //! terminal da sessão são dois destes.
 
-use std::fs::File;
 use std::io::{self, Read, Write};
 use std::num::NonZeroU16;
-use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -15,7 +13,7 @@ use vt100::{MouseProtocolEncoding, MouseProtocolMode};
 
 use crate::filter::{Filter, Part};
 use crate::letters::row_mut;
-use crate::pty;
+use crate::sys;
 use crate::theme::Theme;
 
 /// Linhas guardadas de um programa que não usa a tela inteira. Os outros rolam sozinhos.
@@ -56,8 +54,7 @@ impl Selection {
 }
 
 pub struct Term {
-    pub pid: i32,
-    master: File,
+    program: sys::Program,
     pub filter: Filter,
     emulator: vt100::Parser,
     /// Teclas que o programa ainda não leu.
@@ -70,12 +67,10 @@ pub struct Term {
 
 impl Term {
     /// `modes`: os ajustes do terminal de verdade antes de a sessão mudar eles.
-    pub fn open(cmd: &str, dir: &Path, (cols, rows): (u16, u16), modes: &libc::termios) -> io::Result<Self> {
+    pub fn open(cmd: &str, dir: &Path, (cols, rows): (u16, u16), modes: &sys::Modes) -> io::Result<Self> {
         let (cols, rows) = (at_least_one(cols), at_least_one(rows));
-        let (master, pid) = pty::spawn(cmd, dir, cols.get(), rows.get(), modes)?;
         Ok(Self {
-            pid,
-            master,
+            program: sys::Program::open(cmd, dir, (cols.get(), rows.get()), modes)?,
             filter: Filter::new(),
             emulator: vt100::Parser::new(rows, cols, HISTORY),
             typed: Vec::new(),
@@ -90,36 +85,34 @@ impl Term {
     }
 
     /// O que o loop espera: a saída do programa e, se há teclas na fila, a vez de mandar.
-    pub fn waits(&self) -> libc::pollfd {
-        let write = if self.typed.is_empty() { 0 } else { libc::POLLOUT };
+    pub fn waits(&self) -> sys::Wait {
         // no meio de uma seleção a saída espera, para o texto não correr embaixo do mouse
-        let fd = if self.closed || self.selecting() { -1 } else { self.master.as_raw_fd() };
-        libc::pollfd { fd, events: libc::POLLIN | write, revents: 0 }
+        if self.closed || self.selecting() { sys::NOTHING } else { self.program.waits(!self.typed.is_empty()) }
     }
 
-    pub fn state(&self) -> pty::State {
-        pty::state(self.pid)
+    pub fn state(&self) -> sys::State {
+        self.program.state()
     }
 
     pub fn signal(&self, signal: i32) {
-        pty::send(self.pid, signal);
+        self.program.signal(signal);
     }
 
     pub fn busy(&self) -> bool {
-        pty::busy(&self.master, self.pid)
+        self.program.busy()
     }
 
     pub fn edits_line(&self) -> bool {
-        pty::edits_line(&self.master)
+        self.program.edits_line()
     }
 
     pub fn reads_ctrl_z(&self) -> bool {
-        pty::reads_ctrl_z(&self.master)
+        self.program.reads_ctrl_z()
     }
 
     /// A pasta em que o shell está agora.
     pub fn dir(&self) -> Option<PathBuf> {
-        std::fs::read_link(format!("/proc/{}/cwd", self.pid)).ok().filter(|dir| dir.is_dir())
+        self.program.dir().filter(|dir| dir.is_dir())
     }
 
     // ---- tamanho ----
@@ -150,7 +143,7 @@ impl Term {
         } else {
             self.emulator.set_size(rows, cols);
         }
-        pty::resize(&self.master, cols.get(), rows.get());
+        self.program.resize(cols.get(), rows.get());
         self.resized = Instant::now();
         self.selection = None;
     }
@@ -164,7 +157,7 @@ impl Term {
 
     pub fn flush(&mut self) {
         while !self.typed.is_empty() {
-            match self.master.write(&self.typed) {
+            match self.program.write(&self.typed) {
                 Ok(n) if n > 0 => drop(self.typed.drain(..n)),
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
                 // cheio: tenta de novo quando o programa ler; fechado: o loop percebe pela leitura
@@ -334,7 +327,7 @@ impl Term {
         let mut buf = [0; 1 << 16];
         let mut heard = Heard::default();
         loop {
-            match self.master.read(&mut buf) {
+            match self.program.read(&mut buf) {
                 Ok(0) => self.closed = true,
                 Ok(n) => {
                     heard.changed = true;
@@ -343,15 +336,15 @@ impl Term {
                     // melhor esforço: se o terminal fechou, o loop percebe pelo teclado
                     self.filter.feed(&buf[..n], &mut |part| match part {
                         Part::Screen(bytes) => emulator.process(bytes),
-                        Part::Terminal(bytes) => drop(pty::write_out(bytes)),
+                        Part::Terminal(bytes) => drop(sys::write_out(bytes)),
                         Part::Setting(bytes) => {
                             if typing {
-                                drop(pty::write_out(bytes));
+                                drop(sys::write_out(bytes));
                             }
                         }
                         Part::Question(bytes) => {
                             heard.asked = true;
-                            drop(pty::write_out(bytes));
+                            drop(sys::write_out(bytes));
                         }
                         Part::AskCursor => {
                             let (y, x) = emulator.screen().cursor_position();
@@ -655,8 +648,7 @@ mod tests {
     /// Um terminal de 10 colunas por 4 linhas que já escreveu `text`.
     fn wrote(text: &str) -> Term {
         Term {
-            pid: 0,
-            master: File::open("/dev/null").unwrap(),
+            program: sys::Program::none(),
             filter: Filter::new(),
             emulator: {
                 let mut e = vt100::Parser::new(at_least_one(4), at_least_one(10), HISTORY);

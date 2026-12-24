@@ -2,14 +2,13 @@
 
 use std::fs;
 use std::io;
-use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+use std::path::{Path, PathBuf, is_separator};
 
 use serde::{Deserialize, Serialize};
 
-use crate::theme;
+use crate::{sys, theme};
 
-pub const DEFAULT_BASE: &str = "/var/www";
+pub const DEFAULT_BASE: &str = if cfg!(windows) { "~" } else { "/var/www" };
 
 /// Até quantos níveis abaixo da pasta atual a busca olha.
 const SEARCH_DEPTH: usize = 3;
@@ -87,10 +86,21 @@ pub struct OptionInfo {
 /// A descrição é um texto só: vira o comentário do arquivo e a ajuda da tela de opções.
 /// A primeira linha é a explicação, as outras são detalhes.
 pub static OPTIONS: [OptionInfo; 8] = [
-    OptionInfo { key: "base_dir", desc: "Pasta onde a busca começa.\nO ← sobe além dela, até a raiz /." },
+    OptionInfo {
+        key: "base_dir",
+        desc: if cfg!(windows) {
+            "Pasta onde a busca começa.\nO ← sobe além dela, até a raiz do disco."
+        } else {
+            "Pasta onde a busca começa.\nO ← sobe além dela, até a raiz /."
+        },
+    },
     OptionInfo {
         key: "harness",
-        desc: "Comando que abre o harness na pasta escolhida.\nRoda com sh -c, então aliases do shell não funcionam aqui.",
+        desc: if cfg!(windows) {
+            "Comando que abre o harness na pasta escolhida.\nRoda sem o PowerShell, então aliases dele não funcionam aqui."
+        } else {
+            "Comando que abre o harness na pasta escolhida.\nRoda com sh -c, então aliases do shell não funcionam aqui."
+        },
     },
     OptionInfo {
         key: "theme",
@@ -121,7 +131,7 @@ const HEADER: &str = "#? Configuração do devtator. Edite à mão ou no menu, e
                       #? Opção que faltar usa o valor padrão.\n";
 
 fn home() -> PathBuf {
-    PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
+    PathBuf::from(std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap_or_default())
 }
 
 /// Pasta de configuração do devtator.
@@ -138,7 +148,7 @@ pub fn path() -> PathBuf {
 }
 
 pub fn expand_home(path: &str) -> PathBuf {
-    match path.strip_prefix("~/") {
+    match path.strip_prefix('~').and_then(|rest| rest.strip_prefix(is_separator)) {
         Some(rest) => home().join(rest),
         None if path == "~" => home(),
         None => PathBuf::from(path),
@@ -149,14 +159,20 @@ pub fn expand_home(path: &str) -> PathBuf {
 pub fn display(path: &Path) -> String {
     let home = home();
     match path.strip_prefix(&home) {
-        Ok(rest) if !home.as_os_str().is_empty() => format!("~/{}", rest.display()),
-        _ => path.display().to_string(),
+        Ok(rest) if !home.as_os_str().is_empty() => format!("~/{}", text(rest)),
+        _ => text(path),
     }
+}
+
+/// O caminho como aparece nas telas e no `config.toml`: com `/`, também no Windows.
+pub fn text(path: &Path) -> String {
+    let text = path.to_string_lossy();
+    if cfg!(windows) { text.replace('\\', "/") } else { text.into_owned() }
 }
 
 /// Pasta existente, já resolvida (sem `~`, sem `..`, sem barra final).
 pub fn resolve_dir(path: &str) -> Option<PathBuf> {
-    fs::canonicalize(expand_home(path.trim())).ok().filter(|p| p.is_dir())
+    sys::resolve(&expand_home(path.trim())).ok().filter(|p| p.is_dir())
 }
 
 /// Arquivo ausente ou vazio = None (primeiro uso).
@@ -201,10 +217,11 @@ pub fn write(path: &Path, text: &str) -> io::Result<()> {
     fs::rename(tmp, path)
 }
 
-/// Subpastas em ordem alfabética sem diferenciar maiúsculas. As ocultas (começam com `.`) vêm no fim.
+/// Subpastas em ordem alfabética sem diferenciar maiúsculas. As ocultas (começam com `.`, ou têm o
+/// atributo no Windows) vêm no fim.
 pub fn list_subdirs(dir: &Path) -> Vec<String> {
     // ponytail: nomes que não são UTF-8 ficam de fora
-    let mut names: Vec<String> = fs::read_dir(dir)
+    let mut names: Vec<(bool, String)> = fs::read_dir(dir)
         .into_iter()
         .flatten()
         .flatten()
@@ -213,10 +230,10 @@ pub fn list_subdirs(dir: &Path) -> Vec<String> {
             Ok(t) => t.is_dir(),
             Err(_) => false,
         })
-        .filter_map(|e| e.file_name().into_string().ok())
+        .filter_map(|e| Some((sys::hidden(&e)?, e.file_name().into_string().ok()?)))
         .collect();
-    names.sort_by_cached_key(|n| (n.starts_with('.'), n.to_lowercase()));
-    names
+    names.sort_by_cached_key(|(hidden, n)| (*hidden || n.starts_with('.'), n.to_lowercase()));
+    names.into_iter().map(|(_, name)| name).collect()
 }
 
 /// Pasta com `.git` (pasta, ou arquivo nos worktrees).
@@ -270,22 +287,35 @@ pub fn git_branch(dir: &Path) -> Option<String> {
     }
 }
 
-/// Programa que o comando roda (ignora variáveis como `FOO=1` no começo).
+/// Programa que o comando roda (ignora variáveis como `FOO=1` no começo). Entre aspas ele pode ter
+/// espaços, como em `"C:/Program Files/..."`.
 pub fn program(cmd: &str) -> Option<&str> {
-    cmd.split_whitespace().find(|t| !t.contains('='))
+    match cmd.trim_start().strip_prefix('"') {
+        Some(rest) => rest.split('"').next().filter(|p| !p.is_empty()),
+        None => cmd.split_whitespace().find(|t| !t.contains('=')),
+    }
+}
+
+/// O nome do programa, sem a pasta. No Windows, também sem o `.exe` ou o `.cmd`.
+pub fn program_name(prog: &str) -> &str {
+    let path = Path::new(prog);
+    let name = if cfg!(windows) { path.file_stem() } else { path.file_name() };
+    name.and_then(|n| n.to_str()).unwrap_or(prog)
+}
+
+/// Onde está o programa: o caminho direto, ou a primeira pasta do PATH que tem ele.
+pub fn find(prog: &str) -> Option<PathBuf> {
+    if prog.contains(is_separator) {
+        return sys::executable(&expand_home(prog));
+    }
+    let paths = std::env::var_os("PATH")?;
+    // uma pasta relativa no PATH acharia um programa de mesmo nome dentro do projeto
+    std::env::split_paths(&paths).filter(|dir| dir.is_absolute()).find_map(|dir| sys::executable(&dir.join(prog)))
 }
 
 /// O programa do comando existe e é executável (caminho direto ou no PATH)?
 pub fn is_installed(cmd: &str) -> bool {
-    let Some(prog) = program(cmd) else { return false };
-    let executable = |p: &Path| {
-        p.metadata().is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-    };
-    if prog.contains('/') {
-        return executable(&expand_home(prog));
-    }
-    std::env::var_os("PATH")
-        .is_some_and(|paths| std::env::split_paths(&paths).any(|d| executable(&d.join(prog))))
+    program(cmd).is_some_and(|prog| find(prog).is_some())
 }
 
 #[cfg(test)]
@@ -297,7 +327,9 @@ mod tests {
         assert_eq!(program("claude --dangerously-skip-permissions"), Some("claude"));
         assert_eq!(program("FOO=1 codex"), Some("codex"));
         assert_eq!(program("   "), None);
-        assert!(is_installed("sh -c true"));
+        assert_eq!(program("\"C:/Program Files/x y.exe\" --z"), Some("C:/Program Files/x y.exe"));
+        assert_eq!(program("\""), None);
+        assert!(is_installed(if cfg!(windows) { "cmd /c ver" } else { "sh -c true" }));
         assert!(!is_installed("nao-existe-devtator-xyz"));
     }
 
@@ -327,6 +359,18 @@ mod tests {
         assert!(toml::from_str::<Config>("rounded_corners = \"talvez\"").is_err());
     }
 
+    #[cfg(unix)]
+    fn link(to: &Path, at: &Path) {
+        std::os::unix::fs::symlink(to, at).unwrap();
+    }
+
+    /// Uma junção: o link que não precisa de permissão de administrador.
+    #[cfg(windows)]
+    fn link(to: &Path, at: &Path) {
+        let done = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(at).arg(to).output().unwrap();
+        assert!(done.status.success());
+    }
+
     #[test]
     fn busca_em_niveis() {
         let tmp = std::env::temp_dir().join(format!("devtator-find-{}", std::process::id()));
@@ -334,7 +378,7 @@ mod tests {
             fs::create_dir_all(tmp.join(d)).unwrap();
         }
         fs::write(tmp.join("wt/.git"), "gitdir: /x").unwrap(); // worktree
-        std::os::unix::fs::symlink(tmp.join("grupo"), tmp.join("link")).unwrap();
+        link(&tmp.join("grupo"), &tmp.join("link"));
 
         // projeto, worktree, link e pasta ignorada aparecem no 1º nível, mas a busca não entra neles;
         // `fundo` está no 4º nível

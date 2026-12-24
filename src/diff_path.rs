@@ -125,7 +125,7 @@ mod tests {
         for dir in ["amostras", "motor-regras/src"] {
             fs::create_dir_all(tmp.join(dir)).unwrap();
         }
-        let tmp = fs::canonicalize(&tmp).unwrap();
+        let tmp = crate::sys::resolve(&tmp).unwrap();
         let press = |p: &mut DiffPath, code: KeyCode| match p.key(code.into()) {
             Answer::Open(dir) => Some(dir),
             _ => None,

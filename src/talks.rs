@@ -10,7 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use memchr::memmem;
 
-use crate::config;
+use crate::{config, sys};
 
 /// Quantas conversas aparecem.
 const SHOWN: usize = 3;
@@ -53,27 +53,19 @@ impl Talk {
     }
 }
 
-/// Um instante no horário local.
-pub fn local_time(secs: i64) -> libc::tm {
-    // SAFETY: `tm` é local, e zeros são um valor válido para ele.
-    unsafe {
-        let mut tm: libc::tm = std::mem::zeroed();
-        libc::localtime_r(&secs, &mut tm);
-        tm
-    }
-}
-
-/// O dia no horário local, como número e como `dd/mm`.
+/// O dia no horário local, contado desde 1970, e como `dd/mm`.
 fn local_day(secs: i64) -> (i64, String) {
-    let tm = local_time(secs);
-    ((secs + tm.tm_gmtoff).div_euclid(86400), format!("{:02}/{:02}", tm.tm_mday, tm.tm_mon + 1))
+    let at = sys::local_time(secs);
+    let past = at.year - 1; // os anos completos, cada um com os seus dias
+    let days = past * 365 + past / 4 - past / 100 + past / 400 + at.day_of_year;
+    (days - 719_162, format!("{:02}/{:02}", at.day, at.month))
 }
 
 // ---- o comando ----
 
 /// O comando só abre o Claude, e aceita mais um argumento no fim?
 pub fn is_claude(cmd: &str) -> bool {
-    config::program(cmd).is_some_and(|p| Path::new(p).file_name().is_some_and(|n| n == "claude"))
+    config::program(cmd).is_some_and(|p| config::program_name(p) == "claude")
         && !cmd.contains(|c: char| ";&|<>(){}$`#\n".contains(c))
 }
 
@@ -119,7 +111,7 @@ pub fn is_open(id: &str) -> bool {
 fn read(root: &Path, base: &Path) -> Vec<Talk> {
     let inside = folder(base);
     let mut files: Vec<(SystemTime, PathBuf)> = list(&root.join("projects"))
-        .filter(|dir| dir.file_name().is_some_and(|n| n.to_string_lossy().starts_with(&inside)))
+        .filter(|dir| dir.file_name().is_some_and(|n| starts_with(&n.to_string_lossy(), &inside)))
         .flat_map(|dir| list(&dir))
         .filter(|path| path.extension().is_some_and(|e| e == "jsonl"))
         .filter_map(|path| Some((path.metadata().ok().filter(|m| m.is_file())?.modified().ok()?, path)))
@@ -149,6 +141,14 @@ fn folder(dir: &Path) -> String {
     dir.to_string_lossy().chars().map(dash).collect()
 }
 
+/// O nome começa com `start`? No Windows a letra do disco pode vir minúscula.
+fn starts_with(name: &str, start: &str) -> bool {
+    match cfg!(windows) {
+        true => name.get(..start.len()).is_some_and(|name| name.eq_ignore_ascii_case(start)),
+        false => name.starts_with(start),
+    }
+}
+
 /// Lê o começo e o fim do arquivo. None se não for uma conversa sua que dê para continuar.
 fn describe(path: &Path, when: SystemTime) -> Option<Talk> {
     let id = path.file_stem()?.to_str().filter(|id| is_id(id))?.to_string();
@@ -164,7 +164,7 @@ fn describe(path: &Path, when: SystemTime) -> Option<Talk> {
 
     let head = part(0, EDGE)?;
     // no meio da conversa o Claude pode ter entrado numa subpasta: vale a que dá nome à pasta do projeto
-    let dir = values(&head, "cwd").map(PathBuf::from).find(|dir| folder(dir) == home)?;
+    let dir = values(&head, "cwd").map(PathBuf::from).find(|dir| folder(dir) == home).map(sys::usual)?;
     if values(&head, "entrypoint").next().is_some_and(|e| e.starts_with("sdk")) {
         return None; // aberta por um script, não por você
     }
@@ -184,9 +184,8 @@ fn describe(path: &Path, when: SystemTime) -> Option<Talk> {
 fn open_ids(root: &Path) -> Vec<String> {
     let running = |path: PathBuf| {
         let data = fs::read(&path).ok().filter(|_| path.extension().is_some_and(|e| e == "json"))?;
-        let stat = fs::read_to_string(Path::new("/proc").join(path.file_stem()?).join("stat")).ok()?;
         // o número do processo pode ter sido reaproveitado: a hora em que ele começou tem que bater
-        let start = stat.rsplit(')').next()?.split_whitespace().nth(19)?;
+        let start = sys::started(path.file_stem()?.to_str()?)?;
         let same = values(&data, "procStart").next().is_none_or(|s| s == start);
         values(&data, "sessionId").next().filter(|_| same)
     };
@@ -320,7 +319,7 @@ mod tests {
             id
         };
         let dir = base.join("ação");
-        let start = |dir: &Path| format!("{{\"cwd\":\"{}\",\"entrypoint\":\"cli\"}}\n", dir.display());
+        let start = |dir: &Path| format!("{{\"cwd\":\"{}\",\"entrypoint\":\"cli\"}}\n", dir.display().to_string().replace('\\', r"\\"));
         let title = |t: &str| format!("{{\"type\":\"ai-title\",\"aiTitle\":\"{t}\"}}\n");
         let big = "x".repeat(300_000);
 
@@ -339,8 +338,7 @@ mod tests {
 
         // aberta: o processo deste teste, que está rodando
         let pid = std::process::id();
-        let stat = fs::read_to_string("/proc/self/stat").unwrap();
-        let began = stat.rsplit(')').next().unwrap().split_whitespace().nth(19).unwrap().to_string();
+        let began = sys::started(&pid.to_string()).unwrap();
         let session = |id: &str, began: &str| format!("{{\"pid\":{pid},\"sessionId\":\"{id}\",\"procStart\":\"{began}\"}}");
         fs::write(tmp.join(format!("sessions/{pid}.json")), session(&open, &began)).unwrap();
         fs::write(tmp.join("sessions/lixo.json"), "{").unwrap();

@@ -28,7 +28,8 @@ pub const DEFAULT: &str = BUILTIN[0].0;
 /// Quantas cores diferentes um projeto pode ter no header.
 pub const PROJECT_COLORS: usize = 8;
 /// Onde o `.deb` instala os temas, para você copiar e editar.
-pub const SYSTEM_DIR: &str = "/usr/share/devtator/themes";
+#[cfg(unix)]
+const SYSTEM_DIR: &str = "/usr/share/devtator/themes";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Theme {
@@ -430,13 +431,17 @@ pub fn user_dir() -> PathBuf {
 }
 
 /// Pastas de temas, na ordem de prioridade: os seus primeiro.
-fn dirs() -> [PathBuf; 2] {
-    [user_dir(), PathBuf::from(SYSTEM_DIR)]
+fn dirs() -> Vec<PathBuf> {
+    vec![
+        user_dir(),
+        #[cfg(unix)]
+        PathBuf::from(SYSTEM_DIR),
+    ]
 }
 
 /// Texto do tema: arquivo da primeira pasta que tiver, senão o embutido.
 fn find_in(dirs: &[PathBuf], name: &str) -> Option<String> {
-    if name.is_empty() || name.contains('/') {
+    if name.is_empty() || name.contains(std::path::is_separator) {
         return None; // é um nome, não um caminho
     }
     dirs.iter()

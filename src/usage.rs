@@ -14,7 +14,7 @@ use ratatui::text::Span;
 use serde::Deserialize;
 
 use crate::theme::{self, Theme};
-use crate::{config, talks};
+use crate::{config, sys, talks};
 
 /// O devtator chamado pelo Claude: lê os dados na entrada e escreve a linha.
 pub const FLAG: &str = "--uso";
@@ -41,13 +41,46 @@ pub fn watch(cmd: &str, dir: &Path) -> String {
     }
 }
 
+/// Os ajustes da sessão: `exe` já vem como o shell do Claude precisa.
+fn settings(exe: &str) -> String {
+    let line = serde_json::json!({ "type": "command", "command": format!("{exe} {FLAG}"), "refreshInterval": EVERY });
+    serde_json::json!({ "statusLine": line }).to_string()
+}
+
+#[cfg(unix)]
 fn with(cmd: &str, exe: &str) -> String {
-    let run = format!("{} {FLAG}", quote(exe));
-    let line = serde_json::json!({ "type": "command", "command": run, "refreshInterval": EVERY });
-    let settings = serde_json::json!({ "statusLine": line }).to_string();
+    let settings = settings(&quote(exe));
     // o Claude toma o lugar do sh, um processo a menos. Com `FOO=1` na frente o `exec` não funciona
     let exec = if cmd.split_whitespace().next().is_some_and(|word| word.contains('=')) { "" } else { "exec " };
     format!("{exec}{} --settings {}", cmd.trim_end(), quote(&settings))
+}
+
+/// No Windows as aspas do JSON não passam inteiras por um `claude.cmd`, então ele vai num arquivo.
+#[cfg(windows)]
+fn with(cmd: &str, exe: &str) -> String {
+    with_file(cmd, exe, &config::dir().join("uso.json"))
+}
+
+#[cfg(windows)]
+fn with_file(cmd: &str, exe: &str, file: &Path) -> String {
+    let settings = settings(&for_claude(exe));
+    let same = fs::read_to_string(file).is_ok_and(|text| text == settings);
+    if same || config::write(file, &settings).is_ok() {
+        format!("{} --settings \"{}\"", cmd.trim_end(), file.display())
+    } else {
+        cmd.to_string()
+    }
+}
+
+/// O caminho como o Claude do Windows precisa: ele usa o Git Bash ou, sem ele, o PowerShell. Os dois
+/// entendem um caminho com `/` e sem aspas. Com espaços, vale o caminho curto.
+#[cfg(windows)]
+fn for_claude(exe: &str) -> String {
+    let plain = |path: &String| path.chars().all(|c| c.is_alphanumeric() || r"\/:._-~".contains(c));
+    match Some(exe.to_string()).filter(plain).or_else(|| sys::short(exe).filter(plain)) {
+        Some(path) => path.replace('\\', "/"),
+        None => quote(&exe.replace('\\', "/")), // só no Git Bash
+    }
 }
 
 /// Um argumento para o `sh`.
@@ -165,8 +198,8 @@ fn spans<'a>(parts: &[Part], now: f64, look: Look, t: &Theme) -> Vec<Span<'a>> {
 
 /// O dia e a hora locais: `23/12` e `16:00`.
 fn clock(at: f64) -> (String, String) {
-    let tm = talks::local_time(at as i64);
-    (format!("{:02}/{:02}", tm.tm_mday, tm.tm_mon + 1), format!("{:02}:{:02}", tm.tm_hour, tm.tm_min))
+    let at = sys::local_time(at as i64);
+    (format!("{:02}/{:02}", at.day, at.month), format!("{:02}:{:02}", at.hour, at.minute))
 }
 
 /// Quanto falta, arredondado para cima: `35min` ou `2h40`.
@@ -277,7 +310,17 @@ mod tests {
         for cmd in ["codex --yolo", "kiro-cli chat", "cat", "claude --settings x.json", "claude --settings={}", "claude -p oi", "claude | tee log"] {
             assert_eq!(watch(cmd, &dir), cmd);
         }
-        // o que o sh entende é o que o Claude tem que receber, mesmo com aspas e espaços no caminho
+        // quem já tem a sua fica com ela
+        assert!(!has_own(&dir, &dir));
+        fs::write(dir.join(".claude/settings.local.json"), r#"{"statusLine":{"type":"command"}}"#).unwrap();
+        assert!(has_own(&dir.join("nada"), &dir));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// O que o sh entende é o que o Claude tem que receber, mesmo com aspas e espaços no caminho.
+    #[cfg(unix)]
+    #[test]
+    fn o_claude_recebe_os_ajustes() {
         let exe = "/tmp/pasta d'água/devtator";
         let cmd = with("claude --model=opus ", exe);
         assert!(cmd.starts_with("exec claude --model=opus --settings '{"));
@@ -287,11 +330,26 @@ mod tests {
         let out = String::from_utf8(out.stdout).unwrap();
         let json: serde_json::Value = serde_json::from_str(out.lines().last().unwrap()).unwrap();
         assert_eq!(json["statusLine"]["command"], r"'/tmp/pasta d'\''água/devtator' --uso");
+    }
 
-        // quem já tem a sua fica com ela
-        assert!(!has_own(&dir, &dir));
-        fs::write(dir.join(".claude/settings.local.json"), r#"{"statusLine":{"type":"command"}}"#).unwrap();
-        assert!(has_own(&dir.join("nada"), &dir));
+    #[cfg(windows)]
+    #[test]
+    fn o_claude_recebe_os_ajustes() {
+        let dir = std::env::temp_dir().join(format!("devtator-ajustes-{}", std::process::id()));
+        fs::create_dir_all(dir.join("com espaço")).unwrap();
+        let (file, exe) = (dir.join("uso.json"), dir.join("com espaço/devtator.exe"));
+        fs::write(&exe, "").unwrap();
+        let run = |exe: &str| {
+            let cmd = with_file("claude --model=opus ", exe, &file);
+            assert_eq!(cmd, format!("claude --model=opus --settings \"{}\"", file.display()));
+            let json: serde_json::Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+            json["statusLine"]["command"].as_str().unwrap().to_string()
+        };
+        assert_eq!(run(r"C:\bin\devtator.exe"), "C:/bin/devtator.exe --uso");
+        // um caminho com espaços vira o curto. Se o disco não tem um, fica entre aspas
+        let line = run(exe.to_str().unwrap());
+        assert!(!line.contains(' ') || line.starts_with('\'') || line.matches(' ').count() == 1, "{line}");
+        assert!(line.ends_with(" --uso") && !line.contains('\\'), "{line}");
         fs::remove_dir_all(&dir).unwrap();
     }
 }

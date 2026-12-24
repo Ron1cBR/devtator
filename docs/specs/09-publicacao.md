@@ -11,6 +11,7 @@ Qualquer pessoa instala a última versão com uma linha, e publicar uma versão 
 - `install.sh`, na raiz, baixa a última versão, confere o SHA-256 e instala. No Debian e derivados usa o `.deb`. Nas outras distros, ou sem `sudo`, põe o binário e o link `dev` em `~/.local/bin`.
 - O `.deb` também tem um link fixo: `releases/latest/download/devtator_amd64.deb`. Por isso os nomes dos arquivos não levam a versão.
 - O binário é estático (musl), então não depende da glibc de quem instala.
+- No Windows é o `install.ps1`. Ver `13-windows.md`.
 
 ## Publicar uma versão
 
@@ -18,7 +19,7 @@ Qualquer pessoa instala a última versão com uma linha, e publicar uma versão 
 2. Commit e push na `main`.
 3. `git tag -a v0.2.0 -m "O que mudou"` e `git push origin v0.2.0`.
 
-O `.github/workflows/release.yml` roda os testes, gera os pacotes com `scripts/build-deb.sh` e cria a versão no GitHub, com a mensagem da tag como texto. Tag diferente do `Cargo.toml` é recusada.
+O `.github/workflows/release.yml` roda os testes, gera os pacotes com `scripts/build-deb.sh`, e o `.zip` do Windows numa máquina Windows, e cria a versão no GitHub, com a mensagem da tag como texto. Se os testes falharem num dos dois, nada é publicado. Tag diferente do `Cargo.toml` é recusada.
 
 O `.deb` não entra no git: fica na página de versões, com as antigas junto.
 
@@ -38,4 +39,4 @@ Quem instala não conhece o devtator, então o harness abre pedindo permissão. 
 
 ## Fora desta versão
 
-ARM, macOS, Windows, repositório apt e README em inglês.
+ARM, macOS, repositório apt e README em inglês.

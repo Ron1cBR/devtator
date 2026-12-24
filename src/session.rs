@@ -4,14 +4,9 @@
 //! o header em cima, o harness embaixo e, se você pedir, o git diff e um terminal ao lado. Só o que
 //! mudou de um quadro para o outro vai para o terminal de verdade.
 
-use std::io::{self, BufWriter, Read, Stdout, Write};
-use std::os::fd::AsRawFd;
-use std::os::unix::net::UnixStream;
-use std::os::unix::process::ExitStatusExt;
+use std::io::{self, BufWriter, Stdout, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use ratatui::{Terminal, TerminalOptions, Viewport};
@@ -22,18 +17,18 @@ use ratatui::layout::{Position, Rect};
 use ratatui::prelude::CrosstermBackend;
 use ratatui::style::{Color, Style};
 use ratatui::text::Span;
-use signal_hook::consts::{SIGCHLD, SIGHUP, SIGTERM, SIGWINCH};
 
-use crate::diff::{self, Diff, Look, SIDE};
+use crate::diff::{Diff, Look, SIDE};
 use crate::diff_path::{self, DiffPath};
 use crate::filter::set_mode;
 use crate::letters::put;
 use crate::menu::{Answer, Menu};
 use crate::panes::{Cut, Id, Place, Shells};
 use crate::shell_menu::{self, Item, ShellMenu};
+use crate::sys::Keyboard;
 use crate::term::Term;
 use crate::theme::{Theme, cut, mix};
-use crate::{App, BLINK, clipboard, config, projects, pty, usage};
+use crate::{App, BLINK, clipboard, config, projects, sys, usage};
 
 /// As teclas do devtator nos terminais comuns, no console do Linux e no protocolo novo de teclado.
 const F2: [&[u8]; 4] = [b"\x1bOQ", b"\x1b[12~", b"\x1b[[B", b"\x1b[Q"];
@@ -47,7 +42,7 @@ const CTRL_C: u8 = 0x03;
 const CTRL_Z: u8 = 0x1a;
 /// O que o emulador manda no Ctrl+Backspace. Para o shell e o Claude é o mesmo que apagar uma letra.
 const CTRL_BACKSPACE: u8 = 0x08;
-/// Alt+Backspace: no shell e no Claude, apaga a palavra.
+/// Alt+Backspace: no Claude, apaga a palavra. No shell, é o `sys::SHELL_ERASE_WORD`.
 const ERASE_WORD: &[u8] = b"\x1b\x7f";
 /// O terminal de verdade ganhou e perdeu o foco.
 const FOCUS_IN: &[u8] = b"\x1b[I";
@@ -58,8 +53,6 @@ pub const TITLE_BACK: &str = "\x1b[23;2t";
 /// Mouse inteiro para o devtator, que repassa aos programas o que é deles.
 const MOUSE_ON: &str = "\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h";
 const MOUSE_OFF: &str = "\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l";
-/// O shell do usuário.
-const SHELL: &str = "exec \"${SHELL:-/bin/sh}\"";
 
 /// Abaixo disso o header some, para sobrar tela para o harness.
 const MIN_ROWS: u16 = 8;
@@ -412,13 +405,10 @@ struct Session<'a> {
     on_diff: bool,
     /// Quem fez a última pergunta ao terminal, e quando.
     asked: Option<(Pane, Instant)>,
-    modes: libc::termios,
+    modes: sys::Modes,
 
-    signals: UnixStream,
-    /// Pedido de fora para fechar (SIGTERM ou janela fechada).
-    killed: Arc<AtomicBool>,
-    /// A janela mudou de tamanho desde a última olhada.
-    winch: Arc<AtomicBool>,
+    /// Os avisos do sistema: pedido para fechar, programa que terminou, janela que mudou de tamanho.
+    events: sys::Events,
     /// Tamanho do terminal de verdade, e se o próximo quadro começa de uma tela limpa, com ele.
     size: (u16, u16),
     stale: bool,
@@ -448,20 +438,9 @@ struct Session<'a> {
 
 /// Abre o harness em `dir` com o comando `cmd` e volta quando ele fecha, com o código de saída dele.
 pub fn run(app: &mut App, dir: &Path, cmd: &str) -> io::Result<u8> {
-    let (signals, notify) = UnixStream::pair()?;
-    signals.set_nonblocking(true)?;
-    let killed = Arc::new(AtomicBool::new(false));
-    for signal in [SIGTERM, SIGHUP] {
-        signal_hook::flag::register(signal, killed.clone())?;
-    }
-    let winch = Arc::new(AtomicBool::new(false));
-    signal_hook::flag::register(SIGWINCH, winch.clone())?;
-    for signal in [SIGCHLD, SIGWINCH, SIGTERM, SIGHUP] {
-        signal_hook::low_level::pipe::register(signal, notify.try_clone()?)?;
-    }
-
+    let events = sys::Events::new()?;
     let size = terminal::size()?;
-    let modes = pty::modes()?;
+    let modes = sys::modes()?;
     let rows = size.1.saturating_sub((size.1 >= MIN_ROWS) as u16);
     let harness = Term::open(&usage::watch(cmd, dir), dir, (size.0, rows), &modes)?;
     let now = Instant::now();
@@ -483,9 +462,7 @@ pub fn run(app: &mut App, dir: &Path, cmd: &str) -> io::Result<u8> {
         on_diff: false,
         asked: None,
         modes,
-        signals,
-        killed,
-        winch,
+        events,
         size,
         stale: false,
         partial: Vec::new(),
@@ -511,7 +488,7 @@ pub fn run(app: &mut App, dir: &Path, cmd: &str) -> io::Result<u8> {
     let backend = CrosstermBackend::new(BufWriter::with_capacity(1 << 16, io::stdout()));
     let result = Terminal::with_options(backend, TerminalOptions { viewport }).and_then(|mut out| {
         let result = session.run(&mut out);
-        pty::mute_if_closed(); // antes de soltar o `out`, que ainda escreve
+        sys::mute_if_closed(); // antes de soltar o `out`, que ainda escreve
         result
     });
     session.leave()?;
@@ -519,13 +496,13 @@ pub fn run(app: &mut App, dir: &Path, cmd: &str) -> io::Result<u8> {
     // Ex.: a conversa do Codex, ou o erro de um comando que não abriu
     let rest = session.harness.rest();
     if !rest.is_empty() {
-        pty::write_out(format!("{rest}\x1b[0m\n").as_bytes())?;
+        sys::write_out(format!("{rest}\x1b[0m\n").as_bytes())?;
     }
     let status = result?;
     if session.quitting.is_some() {
         return Ok(0); // saiu pelo menu: o harness foi fechado de propósito
     }
-    Ok(status.code().or(status.signal().map(|s| 128 + s)).unwrap_or(1) as u8)
+    Ok(sys::code(status))
 }
 
 impl Session<'_> {
@@ -533,9 +510,10 @@ impl Session<'_> {
 
     fn enter(&mut self) -> io::Result<()> {
         terminal::enable_raw_mode()?;
+        sys::keyboard(Keyboard::Bytes);
         let mut out = format!("\x1b[?1049h\x1b[2J{MOUSE_ON}{}", title(&self.label)).into_bytes();
         out.extend(self.pane(self.typing).filter.apply());
-        pty::write_out(&out)
+        sys::write_out(&out)
     }
 
     /// Deixa o terminal como estava, inclusive o que um programa ligou e não teve tempo de desligar.
@@ -543,7 +521,7 @@ impl Session<'_> {
         let mut out = MOUSE_OFF.as_bytes().to_vec();
         out.extend(self.pane(self.typing).filter.undo());
         out.extend(b"\x1b>\x1b[0 q\x1b[0m\x1b[?25h\x1b[?1049l");
-        let written = pty::write_out(&out);
+        let written = sys::write_out(&out);
         terminal::disable_raw_mode()?;
         written
     }
@@ -598,7 +576,7 @@ impl Session<'_> {
         }
         let mut out = self.pane(self.typing).filter.undo();
         out.extend(self.pane(pane).filter.apply());
-        drop(pty::write_out(&out)); // se o terminal fechou, o loop percebe
+        drop(sys::write_out(&out)); // se o terminal fechou, o loop percebe
         for (pane, event) in [(self.typing, FOCUS_OUT), (pane, FOCUS_IN)] {
             let term = self.pane_mut(pane);
             if term.filter.wants_focus() {
@@ -641,9 +619,10 @@ impl Session<'_> {
     /// O resto da saída do harness, depois que ele terminou. No quit, espera os processos dele que
     /// ainda estiverem salvando.
     fn drain(&mut self) {
+        let start = Instant::now();
         loop {
             let changed = self.read(Pane::Harness);
-            let wait = self.quitting.is_some_and(|t| t.elapsed() < QUIT_WAIT);
+            let wait = start.elapsed() < sys::LATE || self.quitting.is_some_and(|t| t.elapsed() < QUIT_WAIT);
             if self.harness.closed || !changed && !wait {
                 return;
             }
@@ -655,22 +634,21 @@ impl Session<'_> {
 
     /// Ctrl+Z: pausa o harness e o devtator, e o shell volta. O `fg` continua daqui.
     fn suspend(&mut self) -> io::Result<()> {
-        self.harness.signal(libc::SIGSTOP);
+        self.harness.signal(sys::SIGSTOP);
         self.leave()?;
-        pty::write_out(TITLE_BACK.as_bytes())?;
-        // SAFETY: para o próprio grupo. Sem um shell para dar `fg`, o kernel ignora e nada trava.
-        unsafe { libc::kill(0, libc::SIGTSTP) };
+        sys::write_out(TITLE_BACK.as_bytes())?;
+        sys::pause();
 
-        pty::write_out(TITLE_SAVE.as_bytes())?;
+        sys::write_out(TITLE_SAVE.as_bytes())?;
         self.enter()?;
         self.measure()?; // a janela pode ter mudado na pausa
-        self.harness.signal(libc::SIGCONT);
+        self.harness.signal(sys::SIGCONT);
         Ok(())
     }
 
     /// Lê o tamanho da janela e pede uma tela limpa.
     fn measure(&mut self) -> io::Result<()> {
-        self.winch.store(false, Ordering::Relaxed); // antes de medir: se mudar de novo, o aviso volta
+        self.events.measuring();
         (self.size, self.stale, self.dirty) = (terminal::size()?, true, true);
         Ok(())
     }
@@ -678,7 +656,7 @@ impl Session<'_> {
     fn quit(&mut self) {
         if self.quitting.is_none() {
             self.quitting = Some(Instant::now());
-            self.harness.signal(SIGTERM);
+            self.harness.signal(sys::SIGTERM);
         }
     }
 
@@ -763,7 +741,7 @@ impl Session<'_> {
             let at = layout(self.size, Open { shell: true, typing: true, ..self.open() });
             // a mesma margem de uma coluna do `Place`
             let size = at.shell.map_or((1, 1), |r| (r.width.saturating_sub(1), r.height));
-            self.shells = Term::open(SHELL, self.dir, size, &self.modes).ok().map(Shells::new);
+            self.shells = Term::open(sys::SHELL, self.dir, size, &self.modes).ok().map(Shells::new);
         }
         self.shell_open = self.shells.is_some();
         if self.shell_open {
@@ -784,7 +762,7 @@ impl Session<'_> {
     fn split_shell(&mut self, id: Id, cut: Cut) {
         let dir = self.pane(Pane::Shell(id)).dir().unwrap_or_else(|| self.dir.to_path_buf());
         // o tamanho certo chega logo em seguida, pelo `fit`
-        let Ok(term) = Term::open(SHELL, &dir, self.pane(Pane::Shell(id)).size(), &self.modes) else { return };
+        let Ok(term) = Term::open(sys::SHELL, &dir, self.pane(Pane::Shell(id)).size(), &self.modes) else { return };
         if let Some(shells) = &mut self.shells {
             let new = shells.split(id, cut, term);
             self.focus(Pane::Shell(new));
@@ -816,7 +794,7 @@ impl Session<'_> {
 
     fn close_shell(&mut self, id: Id) {
         if let Some(term) = self.end_shell(id) {
-            term.signal(SIGHUP);
+            term.signal(sys::SIGHUP);
             self.ending.push((term, Instant::now()));
         }
     }
@@ -952,6 +930,9 @@ impl Session<'_> {
             if self.draw_at().is_some_and(|t| t <= Instant::now()) {
                 self.draw(out)?;
             }
+            // o menu lê as teclas pelo crossterm
+            let menu = self.menu.is_some() || self.pop.is_some();
+            sys::keyboard(if menu { Keyboard::Mouse } else { Keyboard::Bytes });
             let ready = self.wait()?;
             let waiting = self.dirty;
 
@@ -961,39 +942,39 @@ impl Session<'_> {
             for id in ready.shells {
                 self.read(Pane::Shell(id));
                 if let Some(shell) = self.shells.as_ref().and_then(|s| s.get(id)).filter(|shell| shell.closed) {
-                    shell.signal(SIGHUP); // quase sempre já saiu. O aviso de que terminou vem por sinal
+                    shell.signal(sys::SIGHUP); // quase sempre já saiu. O aviso de que terminou vem por sinal
                 }
             }
             if ready.diff && self.diff.as_mut().is_some_and(Diff::receive) {
                 self.dirty = true;
             }
             if ready.signal || self.harness.closed {
-                while matches!(self.signals.read(&mut [0; 64]), Ok(n) if n > 0) {}
-                if self.killed.load(Ordering::Relaxed) {
+                self.events.clear();
+                if self.events.killed() {
                     self.quit();
                 }
                 // mesmo que o tamanho seja igual: ir e voltar depressa também estraga o que está na tela
-                if self.winch.load(Ordering::Relaxed) {
+                if self.events.resized() {
                     self.measure()?;
                 }
                 for id in self.shell_ids() {
                     match self.pane(Pane::Shell(id)).state() {
-                        pty::State::Ended(_) => {
+                        sys::State::Ended(_) => {
                             drop(self.end_shell(id));
-                            diff::give_back(); // o histórico dele pode ter alguns megabytes
+                            sys::give_back(); // o histórico dele pode ter alguns megabytes
                         }
-                        pty::State::Stopped => self.pane(Pane::Shell(id)).signal(libc::SIGCONT),
-                        pty::State::Running => {}
+                        sys::State::Stopped => self.pane(Pane::Shell(id)).signal(sys::SIGCONT),
+                        sys::State::Running => {}
                     }
                 }
                 match self.harness.state() {
-                    pty::State::Ended(status) => {
+                    sys::State::Ended(status) => {
                         self.drain();
                         return Ok(status);
                     }
-                    pty::State::Stopped => self.suspend()?,
-                    pty::State::Running if self.harness.closed => std::thread::sleep(Duration::from_millis(10)),
-                    pty::State::Running => {}
+                    sys::State::Stopped => self.suspend()?,
+                    sys::State::Running if self.harness.closed => std::thread::sleep(Duration::from_millis(10)),
+                    sys::State::Running => {}
                 }
             }
             if ready.keys && self.menu.is_none() && self.pop.is_none() {
@@ -1035,16 +1016,16 @@ impl Session<'_> {
         if !self.ending.is_empty() {
             self.ending.retain(|(term, since)| {
                 if since.elapsed() > QUIT_WAIT {
-                    term.signal(libc::SIGKILL);
+                    term.signal(sys::SIGKILL);
                 }
-                !matches!(term.state(), pty::State::Ended(_))
+                !matches!(term.state(), sys::State::Ended(_))
             });
             if self.ending.is_empty() {
-                diff::give_back();
+                sys::give_back();
             }
         }
         if self.quitting.is_some_and(|t| t.elapsed() > QUIT_WAIT) {
-            self.harness.signal(libc::SIGKILL);
+            self.harness.signal(sys::SIGKILL);
         }
     }
 
@@ -1061,58 +1042,37 @@ impl Session<'_> {
             (self.quitting.is_some() || !self.ending.is_empty()).then(|| Instant::now() + Duration::from_millis(200)),
         ];
         let wait = next.into_iter().flatten().min().map(|t| t.saturating_duration_since(Instant::now()));
-        // arredonda para cima: acordar antes da hora só gastaria outra volta
-        let ms = wait.map_or(-1, |t| t.as_micros().div_ceil(1000) as i32);
-
-        let entry = |fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
         let ids = self.shell_ids();
-        let mut fds = vec![
-            entry(0),
-            entry(self.signals.as_raw_fd()),
-            entry(self.diff.as_ref().map_or(-1, |d| d.fd())),
-            self.harness.waits(),
-        ];
-        fds.extend(self.shells.iter().flat_map(Shells::iter).map(|(_, term)| term.waits()));
-        // SAFETY: `fds` é um vetor local.
-        if unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, ms) } < 0 {
-            let e = io::Error::last_os_error();
-            let signal = Ready { signal: true, ..Ready::default() };
-            return if e.kind() == io::ErrorKind::Interrupted { Ok(signal) } else { Err(e) };
-        }
-        // o terminal fechou: sair já. Os pseudo-terminais fecham junto e o kernel avisa quem estiver
-        // neles (SIGHUP)
-        if fds[0].revents & (libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) != 0 {
-            return Err(io::Error::other("o terminal fechou"));
-        }
-        for (fd, pane) in fds[3..].iter().zip(self.panes()) {
-            if fd.revents & libc::POLLOUT != 0 {
+        let shells = self.shells.iter().flat_map(Shells::iter).map(|(_, term)| term);
+        let programs: Vec<_> = std::iter::once(&self.harness).chain(shells).map(Term::waits).collect();
+        let woke = self.events.wait(wait, self.diff.as_ref().and_then(Diff::bell), &programs)?;
+        for (pane, (_, write)) in self.panes().into_iter().zip(&woke.programs) {
+            if *write {
                 self.pane_mut(pane).flush();
             }
         }
-        let ready = |fd: &libc::pollfd| fd.revents & (libc::POLLIN | libc::POLLHUP | libc::POLLERR) != 0;
+        let read = |i: usize| woke.programs.get(i).is_some_and(|p| p.0);
         Ok(Ready {
-            keys: ready(&fds[0]),
-            signal: ready(&fds[1]),
-            diff: ready(&fds[2]),
-            harness: ready(&fds[3]),
-            shells: ids.into_iter().zip(&fds[4..]).filter(|(_, fd)| ready(fd)).map(|(id, _)| id).collect(),
+            keys: woke.keys,
+            signal: woke.signal,
+            diff: woke.diff,
+            harness: read(0),
+            shells: ids.into_iter().enumerate().filter(|(i, _)| read(i + 1)).map(|(_, id)| id).collect(),
         })
     }
 
     // ---- teclado e mouse ----
 
     fn read_keys(&mut self) -> io::Result<()> {
-        let mut buf = [0; 1 << 14];
-        let n = pty::read_tty(&mut buf);
-        if n == 0 {
+        let Some(typed) = sys::read_tty() else {
             self.quit(); // o terminal fechou
             return Ok(());
-        }
-        if self.typing == Pane::Harness && buf[..n] == [CTRL_Z] && self.harness.reads_ctrl_z() {
+        };
+        if self.typing == Pane::Harness && typed == [CTRL_Z] && self.harness.reads_ctrl_z() {
             return self.suspend();
         }
         let mut bytes = std::mem::take(&mut self.partial);
-        bytes.extend_from_slice(&buf[..n]);
+        bytes.extend(typed);
         // com o teclado em quem perguntou, a resposta já chega no lugar certo
         let asker = self.asked.filter(|(pane, when)| *pane != self.typing && when.elapsed() < REPLY_WAIT);
         let (inputs, partial) = split_input(&bytes, asker.is_some());
@@ -1178,7 +1138,7 @@ impl Session<'_> {
         let erase = !keys.is_empty() && keys.iter().all(|k| *k == CTRL_BACKSPACE);
         // num programa aberto pelo shell (vim) a tecla é dele
         if erase && term.edits_line() && !(shell && term.busy()) {
-            term.push(&ERASE_WORD.repeat(keys.len()));
+            term.push(&if shell { sys::SHELL_ERASE_WORD } else { ERASE_WORD }.repeat(keys.len()));
         } else {
             term.push(keys);
         }

@@ -1,6 +1,6 @@
 # UI do devtator
 
-Versão: **v25**
+Versão: **v26**
 
 Prévia das telas: `docs/ui/preview.html` (abra no navegador e use o teclado). Artifact: https://claude.ai/artifact/5HcGuTvmQ3E9r9TRgBSGWh (privado; republicar sempre neste link).
 
@@ -58,7 +58,7 @@ Cada tema tem 34 cores:
 - `Esc` abre o menu na busca (com texto digitado, limpa antes). Dentro do harness, `Esc` é dele e o menu abre com `F2`.
 - Mouse: vale no menu, em options (clicar no valor muda, no `‹` volta, fora da caixa fecha) e na sessão. Em cima do harness, o mouse é dele. Na busca, o clique abre a conversa ou a pasta, e a roda move a seleção. No terminal e no código do diff, arrastar seleciona e copia, e o botão direito abre o menu dele. Num programa que usa o mouse, a seleção pede `Ctrl`. No resto da tela, `Shift` + arrastar seleciona texto.
 - Teclado: fica no harness ou no terminal. `F5` ou um clique troca, e o cursor aceso mostra quem está com ele. `Shift+F5` vai para o próximo terminal, `F6` abre o menu dele e `Shift+F3` troca a pasta do diff. Um clique no diff leva o teclado para ele, e os cursores apagam: `Ctrl+C` copia a seleção, e `↑` `↓` `PgUp` `PgDn` `Home` `End` rolam. Qualquer outra tecla, `F5` ou um clique volta para quem estava com ele.
-- `Ctrl+Backspace` apaga a palavra, no mesmo passo do `Ctrl+←`: na busca, nos campos, no Claude e no terminal (`bash`, `zsh`). Num programa aberto no terminal, como o `vim`, a tecla é dele.
+- `Ctrl+Backspace` apaga a palavra, no mesmo passo do `Ctrl+←`: na busca, nos campos, no Claude e no terminal (`bash`, `zsh`, PowerShell e `cmd`). Num programa aberto no terminal, como o `vim`, a tecla é dele.
 - Sair é uma escolha no menu: `quit`. `Ctrl+C` na busca abre o menu já nele, e `Ctrl+C` de novo sai.
 - Erro de tema ou de harness vira aviso embaixo da busca. O devtator não fecha por causa deles.
 
@@ -66,6 +66,7 @@ Cada tema tem 34 cores:
 
 | Versão | Mudança |
 |---|---|
+| v26 | No Windows, a ajuda de `pasta base` e de `comando` fala do disco e do PowerShell. As telas são as mesmas, com os caminhos em `/` |
 | v25 | Um clique no diff leva o teclado para ele: `Ctrl+C` copia e as setas rolam |
 | v24 | O menu do terminal ganha ícone em todos os itens, e os de dividir viram `◫ dividir na vertical` e `⊟ dividir na horizontal`, como no Terminator |
 | v23 | Texto selecionado com o mouse em azul (`marked` nos temas), com uma cor de letra só |

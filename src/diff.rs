@@ -7,9 +7,7 @@
 use std::collections::HashMap;
 use std::fs::{self, File};
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::io::{self, Read, Write};
-use std::os::fd::{AsRawFd, RawFd};
-use std::os::unix::net::UnixStream;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -24,6 +22,7 @@ use unicode_width::UnicodeWidthChar;
 use crate::config::{self, Config};
 use crate::letters::{put, row_mut};
 use crate::syntax::{Run, State, Syntax, TOKENS};
+use crate::sys;
 use crate::term::in_word;
 use crate::theme::{Theme, mix};
 use crate::words::{Compare, Exact};
@@ -560,15 +559,6 @@ fn count(t: &Theme, lines: (usize, usize)) -> Line<'static> {
     Line::from(out)
 }
 
-/// O alocador guarda para si o que já foi liberado. Um diff ou um terminal ocupam megabytes, então vale devolver.
-pub fn give_back() {
-    // SAFETY: a chamada só mexe em memória já liberada.
-    #[cfg(target_env = "gnu")]
-    unsafe {
-        libc::malloc_trim(0);
-    }
-}
-
 /// Como o diff aparece. Vem das opções.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Look {
@@ -931,7 +921,7 @@ pub struct Diff {
     ask: Sender<Ask>,
     answer: Receiver<Answer>,
     /// Fica legível quando uma leitura termina.
-    ready: UnixStream,
+    ready: sys::Bell,
     /// A thread parou por um erro.
     dead: bool,
     /// Último pedido feito e último respondido.
@@ -960,8 +950,7 @@ impl Diff {
     pub fn new(dir: &Path) -> io::Result<Self> {
         let (ask, asked) = channel::<Ask>();
         let (answered, answer) = channel();
-        let (ready, mut notify) = UnixStream::pair()?;
-        ready.set_nonblocking(true)?;
+        let (ready, mut notify) = sys::bell()?;
         let mut reader = Reader::new(dir);
         // termina sozinha quando o painel é descartado: o canal fecha
         std::thread::Builder::new().name(THREAD.into()).spawn(move || {
@@ -972,11 +961,11 @@ impl Diff {
                 }
                 let answer = reader.answer(ask);
                 let same = answer.doc.is_none();
-                if answered.send(answer).is_err() || notify.write_all(&[0]).is_err() {
+                if answered.send(answer).is_err() || !notify.ring() {
                     return;
                 }
                 if same {
-                    give_back(); // o que foi lido só para comparar
+                    sys::give_back(); // o que foi lido só para comparar
                 }
             }
         })?;
@@ -1026,9 +1015,9 @@ impl Diff {
         }
     }
 
-    /// O que o loop espera. -1 se a thread parou: o canal fechado acordaria o loop sem parar.
-    pub fn fd(&self) -> RawFd {
-        if self.dead { -1 } else { self.ready.as_raw_fd() }
+    /// O que o loop espera. None se a thread parou: o canal fechado acordaria o loop sem parar.
+    pub fn bell(&self) -> Option<&sys::Bell> {
+        (!self.dead).then_some(&self.ready)
     }
 
     pub fn next(&self) -> Option<Instant> {
@@ -1037,13 +1026,7 @@ impl Diff {
 
     /// Recebe a leitura que terminou. Devolve se a tela mudou.
     pub fn receive(&mut self) -> bool {
-        let end = loop {
-            match self.ready.read(&mut [0; 16]) {
-                Ok(0) => break true,
-                Ok(_) => {}
-                Err(_) => break false,
-            }
-        };
+        let end = self.ready.clear();
         let mut changed = false;
         while let Ok(Answer { id, dir, list, doc, took }) = self.answer.try_recv() {
             (self.answered, self.done) = (id, Instant::now());
@@ -1061,7 +1044,7 @@ impl Diff {
             if let Some(doc) = doc.filter(|d| !known || self.selected.as_ref() == Some(&d.name)) {
                 self.replace(doc);
                 changed = true;
-                give_back();
+                sys::give_back();
             }
         }
         if end {
@@ -1106,7 +1089,7 @@ impl Diff {
     /// Fecha o painel e devolve a memória dele ao sistema.
     pub fn close(mut self) {
         (self.page, self.list) = (Page::default(), None);
-        give_back();
+        sys::give_back();
     }
 
     fn files(&self) -> &[FileInfo] {
@@ -1531,10 +1514,10 @@ mod tests {
     fn thread_parada_nao_acorda_o_loop() {
         let mut d = Diff::new(Path::new("/proc/self/fdinfo")).unwrap(); // sem nada dentro para procurar
         wait(&mut d);
-        assert!(d.fd() >= 0);
-        d.ready = UnixStream::pair().unwrap().0; // o outro lado já fechou
+        assert!(d.bell().is_some());
+        d.ready = sys::bell().unwrap().0; // o outro lado já fechou
         assert!(d.receive());
-        assert_eq!((d.fd(), d.next()), (-1, None));
+        assert!(d.bell().is_none() && d.next().is_none());
         assert!(matches!(&d.list, Some(Err(why)) if why.contains("abra o diff de novo")));
     }
 
@@ -1611,7 +1594,9 @@ mod tests {
         assert_eq!(open("novo.txt"), ("novo.txt".into(), 500, None));
         assert_eq!(open("nome"), ("nome".into(), 9, None)); // só mudou de nome
         assert_eq!(open("bin").2, Some("arquivo binário"));
-        assert_eq!(open("link").2, Some("não é um arquivo de texto"));
+        if cfg!(unix) {
+            assert_eq!(open("link").2, Some("não é um arquivo de texto")); // o `ln -s` do Git Bash faz uma cópia
+        }
         assert_eq!(open("vazio").2, Some("arquivo vazio"));
         open("novo.txt");
         assert!(d.click(59, 30)); // barra de rolagem

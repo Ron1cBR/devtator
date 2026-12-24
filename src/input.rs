@@ -1,5 +1,7 @@
 //! Campo de texto com cursor e as sugestões de pasta. Usado nas opções e na primeira vez.
 
+use std::path::is_separator;
+
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::text::Line;
 
@@ -26,7 +28,7 @@ pub fn erases_word(key: KeyEvent) -> bool {
 }
 
 fn is_sep(c: char) -> bool {
-    c == '/' || c == ' '
+    is_separator(c) || c == ' '
 }
 
 impl TextInput {
@@ -118,8 +120,8 @@ impl TextInput {
 fn segment(input: &TextInput) -> (usize, usize) {
     let c = input.chars();
     let cur = input.cursor;
-    let start = c[..cur].iter().rposition(|&ch| ch == '/').map_or(0, |i| i + 1);
-    let end = c[cur..].iter().position(|&ch| ch == '/').map_or(c.len(), |i| cur + i);
+    let start = c[..cur].iter().rposition(|&ch| is_separator(ch)).map_or(0, |i| i + 1);
+    let end = c[cur..].iter().position(|&ch| is_separator(ch)).map_or(c.len(), |i| cur + i);
     (start, end)
 }
 

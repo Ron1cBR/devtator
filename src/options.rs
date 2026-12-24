@@ -295,7 +295,7 @@ impl Options {
             KeyCode::Down if shown > 0 => self.pick = (self.pick + 1) % shown,
             KeyCode::Enter if base => match config::resolve_dir(&ed.text) {
                 Some(dir) => {
-                    self.cfg.base_dir = dir.to_string_lossy().into_owned();
+                    self.cfg.base_dir = config::text(&dir);
                     self.editing = None;
                     return self.changed();
                 }

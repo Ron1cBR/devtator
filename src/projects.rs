@@ -73,7 +73,8 @@ mod tests {
     #[test]
     fn cada_projeto_com_a_sua_cor() {
         let tmp = std::env::temp_dir().join(format!("devtator-cores-{}", std::process::id()));
-        let dirs: Vec<PathBuf> = (0..PROJECT_COLORS + 1).map(|i| tmp.join(format!("p \"{i}"))).collect();
+        let quote = if cfg!(windows) { '\'' } else { '"' }; // o Windows não aceita aspas no nome
+        let dirs: Vec<PathBuf> = (0..PROJECT_COLORS + 1).map(|i| tmp.join(format!("p {quote}{i}"))).collect();
         dirs.iter().for_each(|dir| fs::create_dir_all(dir).unwrap());
         let file = tmp.join("cfg/cores.toml");
 
@@ -87,7 +88,7 @@ mod tests {
         fs::remove_dir(&dirs[1]).unwrap();
         fs::create_dir(tmp.join("novo")).unwrap();
         assert_eq!(color_in(&file, &tmp.join("novo")), 3);
-        assert!(!fs::read_to_string(&file).unwrap().contains("p \\\"1"));
+        assert!(!read(&file).unwrap().contains_key(&key(&dirs[1])));
 
         // número fora da faixa conta como sem cor; arquivo com erro não é regravado
         fs::write(&file, format!("{:?} = 9\n", key(&dirs[2]))).unwrap();

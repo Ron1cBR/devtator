@@ -1,4 +1,4 @@
-# Tag vX.Y.Z no GitHub = versão nova publicada, com o .deb. Ver docs/specs/09-publicacao.md
+# Tag vX.Y.Z no GitHub = versão nova publicada, com o .deb e o .zip do Windows. Ver docs/specs/09-publicacao.md
 name: release
 
 on:
@@ -9,7 +9,34 @@ permissions:
   contents: write
 
 jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    env:
+      RUSTFLAGS: -C target-feature=+crt-static # não depende do Visual C++ de quem instala
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal
+
+      - name: Testes
+        run: cargo test --release --locked
+
+      - name: Pacote
+        run: |
+          cargo build --release --locked
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Compress-Archive target/release/devtator.exe, LICENSE devtator-windows-x86_64.zip
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: devtator-windows-x86_64.zip
+          if-no-files-found: error
+
   release:
+    needs: windows
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -30,6 +57,14 @@ jobs:
 
       - name: Pacotes
         run: scripts/build-deb.sh
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows
+          path: target/dist
+
+      - name: O pacote do Windows entra no SHA256SUMS
+        run: cd target/dist && sha256sum devtator-windows-x86_64.zip >> SHA256SUMS
 
       - name: Publicar
         env:

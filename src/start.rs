@@ -53,7 +53,7 @@ impl Start {
             (KeyCode::Esc | KeyCode::F(2), _) => return Action::Menu,
             (KeyCode::Enter, Field::Start) => match config::resolve_dir(&self.path.text) {
                 Some(dir) => {
-                    self.cfg.base_dir = dir.to_string_lossy().into_owned();
+                    self.cfg.base_dir = config::text(&dir);
                     return Action::Saved(self.cfg.clone());
                 }
                 None => self.field = Field::Path,
@@ -186,7 +186,7 @@ mod tests {
         press(&mut s, KeyCode::Enter);
         press(&mut s, KeyCode::Enter);
         let Action::Saved(saved) = press(&mut s, KeyCode::Enter) else { panic!("não começou") };
-        assert_eq!(std::path::PathBuf::from(saved.base_dir), std::fs::canonicalize(&tmp).unwrap());
+        assert_eq!(saved.base_dir, config::text(&crate::sys::resolve(&tmp).unwrap()));
 
         s.cfg.harness = "meu-harness".into(); // comando próprio: → vai para o primeiro, ← para o último
         s.change_harness(1);

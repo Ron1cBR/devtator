@@ -10,6 +10,7 @@
 <p align="center">
   <a href="https://github.com/mateusgomst/devtator/releases/latest"><img src="https://img.shields.io/github/v/release/mateusgomst/devtator?label=vers%C3%A3o&color=61afef" alt="Versão"></a>
   <img src="https://img.shields.io/badge/linux-x86__64-98c379" alt="Linux x86_64">
+  <img src="https://img.shields.io/badge/windows-x86__64-98c379" alt="Windows x86_64">
   <a href="LICENSE"><img src="https://img.shields.io/badge/licen%C3%A7a-MIT-8a8e96" alt="Licença MIT"></a>
 </p>
 
@@ -19,15 +20,21 @@ O devtator é um launcher de terminal para o **Claude Code**, o **Codex**, o **K
 
 ## Instalar
 
-> Por enquanto, o devtator funciona **só no Linux** (x86_64).
+No Linux (x86_64):
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/mateusgomst/devtator/main/install.sh | sh
 ```
 
+No Windows 10 (1809 ou mais novo) e 11, no PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/mateusgomst/devtator/main/install.ps1 | iex
+```
+
 Depois é só abrir com `dev`. Para atualizar, rode o mesmo comando.
 
-O script instala o `.deb` no Debian, no Ubuntu e derivados. Nas outras distros, põe o binário em `~/.local/bin`.
+O script instala o `.deb` no Debian, no Ubuntu e derivados. Nas outras distros, põe o binário em `~/.local/bin`. No Windows, em `%LOCALAPPDATA%\Programs\devtator`, sem pedir administrador.
 
 <details>
 <summary>Instalar o <code>.deb</code> à mão, ou desinstalar</summary>
@@ -44,6 +51,10 @@ Para desinstalar:
 ```sh
 sudo dpkg -r devtator                      # Debian, Ubuntu e derivados
 rm ~/.local/bin/devtator ~/.local/bin/dev  # outras distros
+```
+
+```powershell
+Remove-Item -Recurse "$env:LOCALAPPDATA\Programs\devtator"  # Windows
 ```
 
 </details>
@@ -96,7 +107,9 @@ rm ~/.local/bin/devtator ~/.local/bin/dev  # outras distros
 
 O mouse também funciona: clique nos botões, role o diff e arraste as divisões. Numa pasta sem git, o diff abre o repositório de dentro que mudou por último, e um clique no caminho escolhe outro: digite o começo do nome e `Tab` completa. Arrastar no terminal ou no código do diff seleciona e copia.
 
-Para copiar, o devtator usa o `xclip` (X11) ou o `wl-clipboard` (Wayland).
+Para copiar no Linux, o devtator usa o `xclip` (X11) ou o `wl-clipboard` (Wayland). No Windows não precisa de nada.
+
+No Windows, abra pelo Windows Terminal. O terminal da sessão é o PowerShell, ou o Git Bash se você abriu o devtator por ele. Para usar outro, defina a variável `SHELL` (ex.: `cmd`).
 
 ## Configurar
 
