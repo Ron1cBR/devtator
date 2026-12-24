@@ -30,6 +30,8 @@ pub const SHELL: &str = "exec \"${SHELL:-/bin/sh}\"";
 pub const SHELL_ERASE_WORD: &[u8] = b"\x1b\x7f";
 /// O crossterm só entende as teclas comuns? Aqui ele entende também o protocolo novo de teclado.
 pub const PLAIN_KEYS: bool = false;
+/// O AltGr chega como Ctrl+Alt? Aqui chega só a letra que ele escreve.
+pub const ALTGR_IS_CTRL_ALT: bool = false;
 /// Quanto a saída de um programa pode demorar para chegar depois que ele terminou.
 pub const LATE: Duration = Duration::ZERO;
 

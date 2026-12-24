@@ -111,7 +111,7 @@ pub fn is_open(id: &str) -> bool {
 fn read(root: &Path, base: &Path) -> Vec<Talk> {
     let inside = folder(base);
     let mut files: Vec<(SystemTime, PathBuf)> = list(&root.join("projects"))
-        .filter(|dir| dir.file_name().is_some_and(|n| starts_with(&n.to_string_lossy(), &inside)))
+        .filter(|dir| dir.file_name().is_some_and(|n| config::begins(&n.to_string_lossy(), &inside)))
         .flat_map(|dir| list(&dir))
         .filter(|path| path.extension().is_some_and(|e| e == "jsonl"))
         .filter_map(|path| Some((path.metadata().ok().filter(|m| m.is_file())?.modified().ok()?, path)))
@@ -139,14 +139,6 @@ fn list(dir: &Path) -> impl Iterator<Item = PathBuf> + use<> {
 fn folder(dir: &Path) -> String {
     let dash = |c: char| if c.is_ascii_alphanumeric() { c.to_string() } else { "-".repeat(c.len_utf16()) };
     dir.to_string_lossy().chars().map(dash).collect()
-}
-
-/// O nome começa com `start`? No Windows a letra do disco pode vir minúscula.
-fn starts_with(name: &str, start: &str) -> bool {
-    match cfg!(windows) {
-        true => name.get(..start.len()).is_some_and(|name| name.eq_ignore_ascii_case(start)),
-        false => name.starts_with(start),
-    }
 }
 
 /// Lê o começo e o fim do arquivo. None se não for uma conversa sua que dê para continuar.

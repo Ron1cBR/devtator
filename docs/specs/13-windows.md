@@ -25,7 +25,8 @@ Usar o devtator no Windows como no Linux: a mesma busca, a sessão, o git diff, 
 
 - A configuração fica no mesmo lugar, `~/.config/devtator`, e os caminhos aparecem com `/`, também no `config.toml`.
 - Pasta com o atributo de oculta vai para o fim da lista, junto das que começam com `.`.
-- Um `claude.cmd` dentro do projeto nunca abre no lugar do instalado: o devtator procura o programa no PATH e passa o caminho inteiro.
+- Um `claude.cmd` dentro do projeto nunca abre no lugar do instalado: o devtator procura o programa no PATH e passa o caminho inteiro. Vale também para o que o `cmd` abre depois, como o `node` de um `.cmd` do npm ou o que vem depois de um `&&`: o harness abre com `NoDefaultCurrentDirectoryInExePath`, e o `cmd` não procura na pasta do projeto. Para rodar um programa de lá, `.\programa`.
+- Nos campos de pasta valem as aspas do "Copiar como caminho" do Explorer, e o `Tab` completa com qualquer maiúscula.
 
 ## Como funciona
 
@@ -38,7 +39,7 @@ Usar o devtator no Windows como no Linux: a mesma busca, a sessão, o git diff, 
 
 ## Limites
 
-- O terminal do Git Bash (mintty) não é um console do Windows. Nele o devtator avisa, e abre com `winpty devtator`. O Git Bash dentro do Windows Terminal funciona direto.
+- O terminal do Git Bash (mintty) só funciona direto com o pseudo-console do MSYS ligado, como no Git 2.52. Sem ele o devtator avisa, e abre com `winpty devtator`. O Git Bash dentro do Windows Terminal funciona direto.
 - Ao encolher a janela, o que sai por cima fica no histórico, mas não volta sozinho para a tela quando ela cresce.
 - No PowerShell do `F4`, `Shift+Enter` vale como `Enter`: roda o comando em vez de abrir outra linha. No Claude ele funciona, porque o Claude pede o protocolo novo de teclado.
 - O `cmd` não abre pasta de rede (`\\servidor\...`). Com um harness `.cmd`, o devtator avisa em vez de abrir em `C:\Windows`. Com a pasta ligada a uma letra, funciona.

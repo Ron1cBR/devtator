@@ -172,19 +172,35 @@ pub fn text(path: &Path) -> String {
 
 /// Pasta existente, já resolvida (sem `~`, sem `..`, sem barra final).
 pub fn resolve_dir(path: &str) -> Option<PathBuf> {
-    sys::resolve(&expand_home(path.trim())).ok().filter(|p| p.is_dir())
+    let path = path.trim();
+    // o "Copiar como caminho" do Explorer põe aspas, que nenhum nome pode ter no Windows
+    let path = if cfg!(windows) { path.trim_matches('"') } else { path };
+    sys::resolve(&expand_home(path)).ok().filter(|p| p.is_dir())
+}
+
+/// O nome começa com `start`? No Windows, com qualquer maiúscula.
+pub fn begins(name: &str, start: &str) -> bool {
+    match cfg!(windows) {
+        true => name.get(..start.len()).is_some_and(|name| name.eq_ignore_ascii_case(start)),
+        false => name.starts_with(start),
+    }
 }
 
 /// Arquivo ausente ou vazio = None (primeiro uso).
 /// Arquivo inválido = erro, para nunca sobrescrever o que você editou à mão.
 pub fn load() -> io::Result<Option<Config>> {
     let path = path();
+    let invalid = |e: &dyn std::fmt::Display, hint: &str| {
+        io::Error::new(io::ErrorKind::InvalidData, format!("{}: {e}{hint}", path.display()))
+    };
     match fs::read_to_string(&path) {
         Ok(text) if text.trim().is_empty() => Ok(None),
         Ok(text) => toml::from_str(&text).map(Some).map_err(|e| {
-            io::Error::new(io::ErrorKind::InvalidData, format!("{}: {e}", path.display()))
+            let slashes = cfg!(windows) && text.contains('\\');
+            invalid(&e, if slashes { "Escreva os caminhos com /, como em C:/Users/voce" } else { "" })
         }),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) if e.kind() == io::ErrorKind::InvalidData => Err(invalid(&"salve o arquivo em UTF-8", "")),
         Err(e) => Err(e),
     }
 }
@@ -370,6 +386,15 @@ mod tests {
     fn link(to: &Path, at: &Path) {
         let done = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(at).arg(to).output().unwrap();
         assert!(done.status.success());
+    }
+
+    /// O "Copiar como caminho" do Explorer põe aspas.
+    #[cfg(windows)]
+    #[test]
+    fn pasta_entre_aspas() {
+        let tmp = sys::resolve(&std::env::temp_dir()).unwrap();
+        assert_eq!(resolve_dir(&format!(" \"{}\" ", tmp.display())), Some(tmp));
+        assert_eq!(resolve_dir("\""), None);
     }
 
     #[test]

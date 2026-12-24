@@ -7,6 +7,7 @@ use ratatui::text::Line;
 
 use crate::config;
 use crate::search::fuzzy;
+use crate::sys;
 use crate::theme::Theme;
 
 /// Campo de texto com cursor e as teclas de edição do terminal.
@@ -116,9 +117,10 @@ impl TextInput {
     }
 }
 
-/// O Ctrl está apertado? O AltGr não conta: para o Windows ele é Ctrl+Alt, e escreve letras.
+/// O Ctrl está apertado? O AltGr não conta: ele escreve letras.
 pub fn holds_ctrl(key: KeyEvent) -> bool {
-    key.modifiers.contains(KeyModifiers::CONTROL) && !(cfg!(windows) && key.modifiers.contains(KeyModifiers::ALT))
+    let altgr = sys::ALTGR_IS_CTRL_ALT && key.modifiers.contains(KeyModifiers::ALT);
+    key.modifiers.contains(KeyModifiers::CONTROL) && !altgr
 }
 
 /// Trecho do caminho onde está o cursor: de depois da `/` anterior até a próxima `/`.
@@ -156,7 +158,7 @@ pub fn completion(input: &TextInput) -> Option<(String, String)> {
     if typed.is_empty() || input.cursor != input.len() {
         return None;
     }
-    let (name, _) = suggestions(input).into_iter().find(|(n, _)| n.starts_with(&typed) && *n != typed)?;
+    let (name, _) = suggestions(input).into_iter().find(|(n, _)| config::begins(n, &typed) && *n != typed)?;
     let rest = name[typed.len()..].to_string();
     Some((name, rest))
 }
@@ -209,6 +211,14 @@ mod tests {
         assert_eq!(t.text, "C:/");
         press(&mut t, KeyCode::Char('q'), true);
         assert_eq!(t.text, "C:/");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn completa_com_qualquer_maiuscula() {
+        let root = std::env::var("SystemRoot").unwrap().to_lowercase();
+        let done = completion(&TextInput::new(format!("{root}/SYSTEM3")));
+        assert_eq!(done.map(|(name, rest)| (name.to_lowercase(), rest)), Some(("system32".into(), "2".into())));
     }
 
     #[test]

@@ -124,7 +124,7 @@ Só é preciso se você copiou o programa você mesmo, ou se o `dev` não abrir:
 |---|---|
 | `dev` não é reconhecido | Feche todos os terminais e abra um novo. Se continuar, [ponha no PATH à mão](#pôr-no-path-à-mão) |
 | Abre outro programa | `Get-Command dev` mostra qual é. Use `devtator` |
-| `este terminal não é um console do Windows` | É o terminal do Git Bash. Use o Windows Terminal, ou `winpty devtator` |
+| `este terminal não é um console do Windows` | Acontece em alguns terminais do Git Bash, conforme a versão e a configuração do Git. Use o Windows Terminal, ou `winpty devtator` |
 | `não encontrado no PATH`, embaixo da busca | Falta instalar a IA, ou o comando dela é outro: mude em `F2` → `options` |
 
 ## O que ele faz
@@ -181,10 +181,10 @@ No Windows, abra pelo Windows Terminal. O terminal da sessão é o PowerShell, o
 
 ## Configurar
 
-Tudo muda em `F2` → `options` e é salvo na hora em `~/.config/devtator/config.toml`, um arquivo comentado que você também pode editar à mão.
+Tudo muda em `F2` → `options` e é salvo na hora em `~/.config/devtator/config.toml`, um arquivo comentado que você também pode editar à mão. No Windows, escreva os caminhos com `/` (`C:/Users/voce`) e salve em UTF-8.
 
 - **Permissão:** a IA pede permissão antes de agir. Em `options` você pode abrir sem pedir, por sua conta: assim ela muda arquivos e roda comandos sozinha.
-- **Outro harness:** escreva o seu em `comando`.
+- **Outro harness:** escreva o seu em `comando`. Se o caminho do programa tiver espaços, ponha entre aspas.
 - **Temas:** são 7, entre claros e escuros. Para criar o seu, copie um de [`themes/`](themes) para `~/.config/devtator/themes/` e mude as cores.
 
 ## Compilar do código

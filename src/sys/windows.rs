@@ -61,6 +61,8 @@ pub const SHELL_ERASE_WORD: &[u8] = b"\x08";
 /// O crossterm só entende as teclas comuns? Com o protocolo novo de teclado, que o Claude liga, o Esc
 /// chega como `ESC [ 27 u`, e aqui ele não lê sequências.
 pub const PLAIN_KEYS: bool = true;
+/// O AltGr chega como Ctrl+Alt.
+pub const ALTGR_IS_CTRL_ALT: bool = true;
 /// Quanto a saída de um programa pode demorar para chegar depois que ele terminou.
 pub const LATE: Duration = Duration::from_secs(1);
 
@@ -91,7 +93,12 @@ impl Program {
             return Err(io::Error::other(r"o cmd não abre pasta de rede (\\...). Ligue ela a uma letra, como Z:, no Explorer"));
         }
         let version = ("DEVTATOR", OsStr::new(env!("CARGO_PKG_VERSION")));
-        let launch = Launch { program: Some(&program), line: line.as_ref(), dir, env: &[version] };
+        // sem isto o cmd procura cada programa primeiro na pasta do projeto: o `node` que um `claude.cmd`
+        // chama, ou o que vem depois de um `&&`. No shell do F4 vale o costume da pessoa
+        let safe = ("NoDefaultCurrentDirectoryInExePath", OsStr::new("1"));
+        let env = [version, safe];
+        let env = if cmd_exe && cmd != SHELL { &env[..] } else { &env[..1] };
+        let launch = Launch { program: Some(&program), line: line.as_ref(), dir, env };
         conpty::Program::open(&launch, cols, rows).map(|program| Self(Some(program)))
     }
 
@@ -581,6 +588,9 @@ pub fn executable(path: &Path) -> Option<PathBuf> {
 
 /// Pasta existente, já resolvida, na forma que os programas entendem: `C:\pasta`, e não `\\?\C:\pasta`.
 pub fn resolve(path: &Path) -> io::Result<PathBuf> {
+    // `C:` sozinho seria a pasta em que o devtator abriu
+    let drive = path.as_os_str().len() == 2 && path.to_string_lossy().ends_with(':');
+    let path = &if drive { path.join(r"\") } else { path.into() };
     let real = std::fs::canonicalize(path)?;
     match real.to_str().and_then(|p| p.strip_prefix(r"\\?\")) {
         Some(rest) if !rest.starts_with(r"UNC\") => Ok(rest.into()),
@@ -726,6 +736,7 @@ mod tests {
         assert_eq!(resolve(Path::new(&typed)).unwrap().as_os_str(), real.join("Projeto").as_os_str());
         assert!(resolve(&tmp.join("nada")).is_err());
         assert_eq!(usual(r"c:\a\B".into()).as_os_str(), r"C:\a\B");
+        assert_eq!(resolve(Path::new("c:")).unwrap().as_os_str(), r"C:\");
         let typed = real.join("Projeto").to_string_lossy().to_lowercase();
         assert_eq!(usual(typed.into()).as_os_str(), real.join("Projeto").as_os_str());
         assert_eq!(usual(r"\\pc\a".into()).as_os_str(), r"\\pc\a");

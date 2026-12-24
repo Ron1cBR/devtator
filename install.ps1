@@ -31,12 +31,16 @@
         }
         Expand-Archive (Join-Path $tmp $file) $tmp -Force
 
+        # copia antes de mexer no que já está instalado: se falhar, o de antes continua lá
+        $new = Join-Path $bin "devtator.$([Guid]::NewGuid()).new"
+        Copy-Item (Join-Path $tmp 'devtator.exe') $new
+
         # o Windows não deixa trocar um programa aberto, mas deixa mudar o nome dele
         foreach ($name in 'devtator.exe', 'dev.exe') {
             $to = Join-Path $bin $name
             if (Test-Path $to) { Move-Item $to "$to.$([Guid]::NewGuid()).old" }
         }
-        Copy-Item (Join-Path $tmp 'devtator.exe') (Join-Path $bin 'devtator.exe')
+        Move-Item $new (Join-Path $bin 'devtator.exe')
         # `dev` é o mesmo arquivo com outro nome. Só se nenhum outro programa já se chama assim
         $other = Get-Command dev -ErrorAction SilentlyContinue
         if (-not $other) {
@@ -44,21 +48,26 @@
         }
         Remove-Item (Join-Path $bin '*.old') -ErrorAction SilentlyContinue
     } finally {
-        Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item $tmp, (Join-Path $bin '*.new') -Recurse -Force -ErrorAction SilentlyContinue
     }
 
+    # a pasta pode já estar lá com um %NOME% ou com uma barra no fim
+    $has = { param($list) ($list -split ';' | ForEach-Object { [Environment]::ExpandEnvironmentVariables($_).TrimEnd('\') }) -contains $bin }
     # direto no registro: o [Environment] trocaria os %NOMES% do PATH pelos valores deles
     $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
     $path = [string]$key.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
-    if (($path -split ';') -notcontains $bin) {
+    if (-not (& $has $path)) {
         $key.SetValue('Path', (@($path.TrimEnd(';'), $bin) | Where-Object { $_ }) -join ';', 'ExpandString')
         # mudar uma variável qualquer faz o Windows avisar os programas abertos
         [Environment]::SetEnvironmentVariable('devtator_path', '1', 'User')
         [Environment]::SetEnvironmentVariable('devtator_path', $null, 'User')
     }
     $key.Close()
-    if (($env:Path -split ';') -notcontains $bin) { $env:Path = "$($env:Path.TrimEnd(';'));$bin" }
+    if (-not (& $has $env:Path)) { $env:Path = "$($env:Path.TrimEnd(';'));$bin" }
 
-    if ($other) { Write-Host "Pronto. Abra com: devtator (o nome dev já é de $($other.Name))" }
+    if ($other) {
+        $owner = if ($other.Source) { $other.Source } else { 'um alias ou função do seu PowerShell' }
+        Write-Host "Pronto. Abra com: devtator (o nome dev já é de $owner)"
+    }
     else { Write-Host 'Pronto. Abra com: dev' }
 }

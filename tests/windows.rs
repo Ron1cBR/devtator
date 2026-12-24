@@ -42,6 +42,9 @@ struct Dev {
 impl Dev {
     /// `shell` é o do F4. Abre na busca, com a pasta `proj` à vista.
     fn open(name: &str, harness: &str, shell: &str) -> Self {
+        // o Claude Code liga isto para os programas dele, e esconderia o erro de `nada_do_projeto_roda`
+        // SAFETY: no Windows mudar uma variável é seguro com outras threads.
+        unsafe { std::env::remove_var("NoDefaultCurrentDirectoryInExePath") };
         let tmp = std::env::temp_dir().join(format!("devtator-janela-{name}-{}", std::process::id()));
         fs::create_dir_all(tmp.join("base/proj")).unwrap();
         fs::create_dir_all(tmp.join("devtator")).unwrap();
@@ -356,6 +359,21 @@ fn abre_o_cmd_do_path_e_nao_o_do_projeto() {
     dev.until("o programa", |text| text.contains("CERTO --modelo x") || text.contains("ERRADO"));
     assert!(!dev.text().contains("ERRADO"), "{}", dev.text());
     dev.close("npm");
+}
+
+/// Nem os programas que o `.cmd` chama, como o `node`, nem os de depois do `&&`.
+#[test]
+fn nada_do_projeto_roda() {
+    let mut dev = Dev::open("projeto", "cmd /c ver && minha-ia", "cmd");
+    fs::write(dev.tmp.join("bin/minha-ia.cmd"), "@call meu-node\r\n@pause\r\n").unwrap();
+    fs::write(dev.tmp.join("bin/meu-node.cmd"), "@echo CERTO\r\n").unwrap();
+    for name in ["minha-ia.cmd", "meu-node.cmd"] {
+        fs::write(dev.tmp.join("base/proj").join(name), "@echo ERRADO\r\n@pause\r\n").unwrap();
+    }
+    dev.press(OPEN);
+    dev.until("o programa", |text| text.contains("CERTO") || text.contains("ERRADO"));
+    assert!(!dev.text().contains("ERRADO"), "{}", dev.text());
+    dev.close("projeto");
 }
 
 /// O Claude liga o protocolo novo de teclado. Com ele o Esc chega como `ESC [ 27 u`, que o crossterm não
