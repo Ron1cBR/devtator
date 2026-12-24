@@ -1,5 +1,6 @@
 //! Windows: ConPTY, eventos do console e Win32.
 
+use std::cell::Cell;
 use std::ffi::OsStr;
 use std::fs::DirEntry;
 use std::io::{self, IsTerminal, Read, Write};
@@ -311,11 +312,20 @@ static RESIZED: AtomicBool = AtomicBool::new(false);
 /// o que fazer: o Windows encerra o devtator, os pseudo-terminais fecham junto e quem está neles é avisado.
 pub struct Events {
     size: (u16, u16),
+    /// Quando o tamanho foi conferido, o que deu, e se a última pergunta ficou sem conferir.
+    looked: Cell<Instant>,
+    changed: Cell<bool>,
+    skipped: Cell<bool>,
 }
+
+/// Conferir o tamanho é uma conversa com o console. A cada volta do loop, com um programa escrevendo
+/// sem parar, ela gastaria mais do que todo o resto.
+const LOOK: Duration = Duration::from_millis(50);
 
 impl Events {
     pub fn new() -> io::Result<Self> {
-        Ok(Self { size: size() })
+        let looked = Cell::new(Instant::now());
+        Ok(Self { size: size(), looked, changed: Cell::new(false), skipped: Cell::new(false) })
     }
 
     pub fn clear(&mut self) {
@@ -327,12 +337,19 @@ impl Events {
     }
 
     pub fn resized(&self) -> bool {
-        RESIZED.load(Ordering::Relaxed) || self.size != size()
+        let recent = self.looked.get().elapsed() < LOOK;
+        self.skipped.set(recent);
+        if !recent {
+            self.looked.set(Instant::now());
+            self.changed.set(self.size != size());
+        }
+        RESIZED.load(Ordering::Relaxed) || self.changed.get()
     }
 
     pub fn measuring(&mut self) {
         RESIZED.store(false, Ordering::Relaxed); // antes de medir: se mudar de novo, o aviso volta
         self.size = size();
+        self.changed.set(false);
     }
 
     /// Espera teclas, o fim de um programa, o diff ou a saída dos programas, por no máximo `limit`.
@@ -344,6 +361,8 @@ impl Events {
             programs: programs.iter().map(|p| (p.as_ref().is_some_and(|out| out.ready()), false)).collect(),
         };
         let now = look(false);
+        // antes de dormir sem prazo o tamanho tem que ter sido conferido
+        let limit = if self.skipped.get() { Some(limit.map_or(LOOK, |limit| limit.min(LOOK))) } else { limit };
         let ms = match limit {
             _ if now.signal || now.diff || now.programs.iter().any(|p| p.0) => 0,
             // arredonda para cima: acordar antes da hora só gastaria outra volta
@@ -645,7 +664,7 @@ pub fn executable(path: &Path) -> Option<PathBuf> {
 pub fn resolve(path: &Path) -> io::Result<PathBuf> {
     // `C:` sozinho seria a pasta em que o devtator abriu
     let drive = path.as_os_str().len() == 2 && path.to_string_lossy().ends_with(':');
-    let path = &if drive { path.join(r"\") } else { path.into() };
+    let path = &if drive { PathBuf::from(format!(r"{}\", path.display())) } else { path.into() };
     let real = std::fs::canonicalize(path)?;
     match real.to_str().and_then(|p| p.strip_prefix(r"\\?\")) {
         Some(rest) if !rest.starts_with(r"UNC\") => Ok(rest.into()),
